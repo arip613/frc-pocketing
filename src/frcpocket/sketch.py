@@ -242,7 +242,19 @@ class Sketch:
             for k in np.nonzero(distance < self.params.boss + 0.35 * self.rib)[0]:
                 if self.cluster[k] not in ends:
                     return False
-        return self.deep.intersection(line).length > 0.5 * (length - (0.6 * self.rib if ends else 0))
+        return not self.hugsWall(a, b)
+
+    def hugsWall(self, a, b):
+        """Most of the rib runs beside a wall, too near for a pocket between them. A rib across
+        a narrow arm is near the wall too, but runs square to it."""
+        d = np.array([b[0] - a[0], b[1] - a[1]])
+        d = d / max(math.hypot(*d), 1e-9)
+        beside = 0
+        for f in (0.25, 0.5, 0.75):
+            x, y = a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
+            if self.plate.outline.exterior.distance(Point(x, y)) < self.params.wallIn + 1.3 * self.rib:
+                beside += abs(float(self.wallDirection(x, y) @ d)) > 0.85
+        return beside >= 2
 
     # ---------- start -----------------------------------------------------------------
 
