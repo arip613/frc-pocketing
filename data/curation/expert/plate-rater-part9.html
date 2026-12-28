@@ -49,7 +49,6 @@
     background: #fff;
     cursor: pointer;
   }
-  .plain:hover { border-color: #999; }
 
   /* rating */
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -63,10 +62,10 @@
     height: min(62vh, 560px);
     min-height: 280px;
   }
-  .stage svg { width: 100%; height: 100%; display: block; }
+  .stage svg { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 26px); display: block; }  /* the size goes below it */
   .plate { fill: var(--plate); stroke: var(--edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .cut { fill: #fff; stroke: var(--edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
-  .size { position: absolute; left: 12px; bottom: 8px; font-size: 13px; color: var(--muted); pointer-events: none; }
+  .size { position: absolute; left: 12px; bottom: 5px; font-size: 13px; color: var(--muted); pointer-events: none; }
   .flash { position: absolute; right: 14px; top: 10px; font-size: 22px; font-weight: 700; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
 
   /* tools: the unpocketed plate and the team's original, and drawing on the design */
@@ -81,11 +80,13 @@
   .viewer.withSide { grid-template-columns: 2fr 1fr; }
   .side { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; height: min(62vh, 560px); min-height: 280px; }
   .mini { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 6px; min-height: 0; }
-  .mini svg { width: 100%; height: 100%; display: block; }
+  .mini svg { position: absolute; left: 0; top: 24px; width: 100%; height: calc(100% - 24px); display: block; }
   .cap { position: absolute; left: 10px; top: 6px; font-size: 12px; color: var(--muted); pointer-events: none; }
   .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
   .blind { fill: #c9d0d5; stroke: var(--edge); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
-  .stage.drawing svg { cursor: crosshair; touch-action: none; }
+  .stage svg { touch-action: none; }  /* fingers on the plate zoom, pan or draw; they never scroll the page */
+  .stage.drawing svg { cursor: crosshair; }
+  .fit { position: absolute; left: 8px; top: 8px; }
   .stage.drawing.erasing svg { cursor: none; }
   .erased { stroke: #fff; stroke-linecap: round; stroke-linejoin: round; fill: none; }
   .brushRing { fill: none; stroke: var(--edge); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; pointer-events: none; }
@@ -105,7 +106,6 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .keys button:hover { border-color: #888; background: #f4f4f1; }
   .keys button:active { background: #e8e8e4; }
   .scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
   .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
@@ -115,15 +115,70 @@
   .done { text-align: center; padding: 60px 0; }
   .milestone { margin: 0 0 12px; padding: 10px 12px; background: #eef5ee; border: 1px solid #cfe3cf; border-radius: 5px; }
 
-  @media (max-width: 600px) {
-    .wrap { padding: 14px 12px 24px; }
-    .stage { height: 52vh; }
-    .keys { grid-template-columns: repeat(9, 1fr); gap: 4px; }
-    .keys button { padding: 12px 0; font-size: 16px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5;
+    width: min(560px, calc(100vw - 24px)); padding: 12px 14px;
+    background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
   }
+  .toast p { margin: 0 0 10px; }
+  .noScript { padding: 10px 12px; background: #fdf1e3; border: 1px solid #ecc48f; border-radius: 5px; }
+
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .touchOnly { display: none; }
+  /* A tapped button would keep its hover look on a touch screen, so hover is for mice only. */
+  @media (hover: hover) {
+    .plain:hover { border-color: #999; }
+    .keys button:hover { border-color: #888; background: #f4f4f1; }
+  }
+  @media (pointer: coarse) {
+    .kbd, .keysOnly { display: none; }
+    .start .row { position: sticky; bottom: 0; margin-top: 0; padding: 10px 0; background: var(--bg); }  /* Start is always in reach */
+    .touchOnly { display: revert; }
+    .tools .plain, .row .plain, .toast .plain { min-height: 40px; }
+    .row .primary, .toast .primary { min-height: 44px; }
+    .brushSize .plain { min-width: 40px; }
+    .keys, .tools, .stage, .row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  }
+
+  /* phone, upright: everything on one screen, the plate takes the room that is left */
   @media (max-width: 760px) {
-    .viewer.withSide { grid-template-columns: 1fr; }
-    .side { grid-template-rows: none; grid-template-columns: 1fr 1fr; height: 30vh; min-height: 160px; }
+    .wrap { padding: 12px 12px 16px; }
+    h1 { font-size: 20px; }
+    .start p { margin: 8px 0; }
+    .start ul { margin: 8px 0; }
+    .start li { margin-bottom: 4px; }
+    #rate { display: flex; flex-direction: column; min-height: calc(100vh - 28px); min-height: calc(100svh - 28px); }
+    .bar { margin: 6px 0 10px; flex: none; }
+    .viewer, .viewer.withSide { flex: 1 0 auto; min-height: 200px; display: flex; flex-direction: column; }
+    .viewer.withSide { min-height: 340px; }  /* with the drawing tools open too, the page scrolls a little */
+    .stage { flex: 3 1 0; height: auto; min-height: 200px; }
+    .side { flex: 2 1 0; height: auto; min-height: 130px; grid-template-rows: none; grid-template-columns: 1fr 1fr; }
+    .keys { grid-template-columns: repeat(10, 1fr); margin-top: 10px; }
+    .keys button { grid-column: span 2; min-height: 48px; padding: 0; font-size: 18px; }
+    .keys button:nth-child(6) { grid-column: 2 / span 2; }  /* 1 to 5, then 6 to 9 centred */
+    .row { margin-top: 10px; }
+    .drawTools { padding-left: 0; border-left: none; }
+    .milestone { font-size: 14px; }
+  }
+  @media (max-width: 370px) { .row .saved { display: none; } .row .primary { padding: 8px 14px; } }
+  /* phone on its side: the plate on the left, the controls on the right */
+  @media (max-height: 480px) and (min-width: 560px) and (pointer: coarse) {
+    .wrap, .wrap.wide { max-width: none; padding: 8px 12px; }
+    #rate { display: grid; grid-template-columns: 1fr 250px; grid-template-rows: repeat(7, auto); align-content: start; column-gap: 12px; min-height: 0; }
+    #rate > * { grid-column: 2; }
+    #rate > .viewer { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: row; min-height: 0; position: sticky; top: 8px; height: calc(100vh - 16px); height: calc(100svh - 16px); }
+    #rate h1 { display: none; }
+    #rate .stage { flex: 2 1 0; height: auto; min-height: 0; }
+    #rate .side { flex: 1 1 0; height: auto; min-height: 0; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .bar { margin: 4px 0 6px; }
+    .tools { margin-bottom: 4px; }
+    .tools .plain { min-height: 34px; padding: 3px 8px; font-size: 13px; }
+    .keys { grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 4px; }
+    .keys button, .keys button:nth-child(6) { grid-column: auto; min-height: 42px; padding: 0; }
+    .row { margin-top: 6px; gap: 6px; }
+    .row .spacer, .row .saved { display: none; }
+    .row .plain, .row .primary { min-height: 38px; padding: 4px 9px; font-size: 14px; }
+    .milestone { margin: 0 0 6px; padding: 6px 8px; font-size: 12px; }
   }
 </style>
 </head>
@@ -132,14 +187,18 @@
 
   <section class="start" id="start">
     <h1>Plate Rater</h1>
+    <noscript><style>#go { display: none; }</style><p class="noScript"><b>This is only a preview, so the buttons won't work here.</b> Open the page in a web browser instead. iPhones can't do that with a file: use a computer, or ask for a web link.</p></noscript>
     <p>You'll see FRC plates with lightening pockets, one at a time. Some were designed by teams and vendors, some by a pocketing tool we're training. Rate each one on how good the pocketing is, the way you would if a teammate showed it to you in a design review.</p>
     <ul>
       <li><b>1</b> means you'd send it back. <b>9</b> means you'd cut it as is.</li>
       <li>Judge the pocketing, not the plate outline or the hole layout. Those are fixed.</li>
       <li>Go with your gut. A couple of seconds per plate is plenty.</li>
-      <li>Keys: <b>1–9</b> to rate, <b>S</b> to skip, <b>Backspace</b> to undo.</li>
-      <li><b>O</b> (or the button above the plate) shows the plate with no pockets next to the team's own pocketed version, where there is one.</li>
-      <li><b>D</b> lets you fix the design by hand: <b>Add rib</b> (drag a straight line), <b>Eraser</b> (paint over material to cut it away, such as a rib the tool shouldn't have made; <b>[</b> and <b>]</b> change its size), or the <b>Marker</b> to circle a problem. Drawings are saved with your ratings and come back in the export.</li>
+      <li class="keysOnly">Keys: <b>1–9</b> to rate, <b>S</b> to skip, <b>Backspace</b> to undo.</li>
+      <li class="touchOnly">Tap a number to rate. <b>Undo</b> takes back a wrong tap. Pinch the plate to zoom in, double-tap it to zoom back out.</li>
+      <li class="touchOnly"><b>Unpocketed + original</b> shows the bare plate and the team's own version, where there is one.</li>
+      <li class="touchOnly"><b>Draw</b> lets you fix the design: add a rib, erase one, or circle a problem. Totally optional.</li>
+      <li class="keysOnly"><b>O</b> (or the button above the plate) shows the plate with no pockets next to the team's own pocketed version, where there is one.</li>
+      <li class="keysOnly"><b>D</b> lets you fix the design by hand: <b>Add rib</b> (drag a straight line), <b>Eraser</b> (paint over material to cut it away, such as a rib the tool shouldn't have made; <b>[</b> and <b>]</b> change its size), or the <b>Marker</b> to circle a problem. Drawings are saved with your ratings and come back in the export.</li>
       <li>Your progress is saved in this browser. You can stop and export at any point, even after 50.</li>
       <li id="priority" hidden></li>
     </ul>
@@ -173,6 +232,7 @@
         <svg id="view" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
         <span class="size" id="size"></span>
         <span class="flash" id="flash"></span>
+        <button class="plain fit" id="fit" hidden>Zoom out</button>
       </div>
       <div class="side" id="side" hidden>
         <div class="mini"><svg id="bare" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg><span class="cap">No pockets</span></div>
@@ -189,6 +249,12 @@
       <button class="primary" id="export">Export ratings</button>
     </div>
   </section>
+
+  <div class="toast" id="exported" hidden>
+    <p id="exportedText"></p>
+    <button class="plain" id="copy">Copy ratings as text</button>
+    <button class="primary" id="exportedOk">OK</button>
+  </div>
 
   <section class="done" id="done" hidden>
     <h1>That's all of them. Thank you!</h1>
@@ -278,6 +344,7 @@ function show() {
   }
   const item = DATA.items[state.order[state.pos]];
   drawPlate($("view"), item.o, item.f, item.p, [], editLayers(item.o));
+  resetZoom();
   renderInk();
   showSide(item);
   $("size").textContent = `${item.w} × ${item.h} in` + (item.t ? `, ${item.t} in thick` : "");
@@ -419,8 +486,75 @@ function hideBrush() {
   if (ring) ring.setAttribute("r", 0);
 }
 
+// --- pinch to zoom the plate, one finger to move it once zoomed (unless drawing)
+let full = null, box = null;  // the whole plate's view and the current one: {x, y, w, h}
+const fingers = new Map();
+let grip = null, lastTap = 0, moved = false;
+
+function setBox(next) {
+  const w = Math.max(full.w / 12, Math.min(full.w, next.w)), h = w * full.h / full.w;
+  const keep = (value, low, high) => Math.max(low, Math.min(high, value));
+  box = w >= full.w * 0.999 ? { ...full } : { w, h, x: keep(next.x, full.x - w / 2, full.x + full.w - w / 2), y: keep(next.y, full.y - h / 2, full.y + full.h - h / 2) };
+  $("view").setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+  $("fit").hidden = box.w >= full.w * 0.999;
+}
+
+function resetZoom() {
+  const v = $("view").viewBox.baseVal;
+  full = { x: v.x, y: v.y, w: v.width, h: v.height };
+  setBox(full);
+  fingers.clear();
+  grip = null;
+}
+
+// Where the fingers hold the plate: their middle, how far apart they are, the point under them.
+function hold() {
+  const at = [...fingers.values()].slice(0, 2), n = at.length;
+  const x = at.reduce((sum, f) => sum + f.x, 0) / n, y = at.reduce((sum, f) => sum + f.y, 0) / n;
+  const under = new DOMPoint(x, y).matrixTransform($("view").getScreenCTM().inverse());
+  grip = { x: under.x, y: under.y, w: box.w, apart: n > 1 ? Math.hypot(at[0].x - at[1].x, at[0].y - at[1].y) : 0 };
+}
+
+function follow() {
+  const at = [...fingers.values()].slice(0, 2), n = at.length, r = $("view").getBoundingClientRect();
+  const x = at.reduce((sum, f) => sum + f.x, 0) / n, y = at.reduce((sum, f) => sum + f.y, 0) / n;
+  const apart = n > 1 ? Math.hypot(at[0].x - at[1].x, at[0].y - at[1].y) : 0;
+  const w = Math.max(full.w / 12, Math.min(full.w, n > 1 && grip.apart > 0 ? grip.w * grip.apart / Math.max(apart, 1) : box.w)), h = w * full.h / full.w;
+  const scale = Math.min(r.width / w, r.height / h);  // screen pixels per inch
+  setBox({ w, x: grip.x - (x - r.left - r.width / 2) / scale - w / 2, y: grip.y - (y - r.top - r.height / 2) / scale - h / 2 });
+}
+
 $("view").addEventListener("pointerdown", (e) => {
-  if (!drawOn || !currentId()) return;
+  if (e.pointerType !== "touch" || !currentId()) return;
+  if (e.isPrimary) { fingers.clear(); moved = false; }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  $("view").setPointerCapture(e.pointerId);
+  if (fingers.size > 1) { stroke = null; moved = true; renderInk(); }  // a second finger means zoom, not a stroke
+  hold();
+});
+$("view").addEventListener("pointermove", (e) => {
+  const finger = fingers.get(e.pointerId);
+  if (!finger) return;
+  if (Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > 4) moved = true;
+  const zoomed = box.w < full.w * 0.999;
+  if (fingers.size === 1 && (drawOn || !zoomed || !moved)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  follow();
+});
+function letGo(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (fingers.size) { hold(); return; }
+  grip = null;
+  if (moved || drawOn || e.type === "pointercancel") { lastTap = 0; return; }
+  const now = performance.now();
+  if (now - lastTap < 350) { setBox(full); lastTap = 0; } else lastTap = now;
+}
+$("view").addEventListener("pointerup", letGo);
+$("view").addEventListener("pointercancel", letGo);
+$("fit").addEventListener("click", () => setBox(full));
+
+$("view").addEventListener("pointerdown", (e) => {
+  if (!drawOn || !currentId() || fingers.size > 1) return;
   e.preventDefault();
   $("view").setPointerCapture(e.pointerId);
   stroke = { k: pen, p: toPlate(e) };
@@ -455,7 +589,7 @@ function endStroke() {
   renderInk();
 }
 $("view").addEventListener("pointerup", endStroke);
-$("view").addEventListener("pointercancel", endStroke);
+$("view").addEventListener("pointercancel", () => { stroke = null; renderInk(); });
 
 function undoLine() {
   const id = currentId();
@@ -518,29 +652,69 @@ function undo() {
   show();
 }
 
-function exportRatings() {
+function exportBody() {
   const ratings = Object.entries(state.ratings).map(([id, v]) => Object.assign({ id, rating: v.r, ms: v.ms }, v.o ? { sawOriginal: true } : {}));
   // strokes in plate inches (the designs' own frame): ribs are 2-point lines, marks freehand
   const drawings = Object.entries(state.drawings || {}).filter(([, strokes]) => strokes.length).map(([id, strokes]) => ({
     id, strokes: strokes.map((s) => ({ kind: s.k, ...(s.k === "mark" ? {} : { width: s.w || RIB_IN }), points: s.p.reduce((out, v, k) => (k % 2 ? out[out.length - 1].push(v) : out.push([v]), out), []) })) }));
-  const body = JSON.stringify({ rater: state.rater, version: DATA.version, exportedAt: new Date().toISOString(),
+  return JSON.stringify({ rater: state.rater, version: DATA.version, exportedAt: new Date().toISOString(),
                                 count: ratings.length, ratings, drawings }, null, 1);
-  const blob = new Blob([body], { type: "application/json" });
+}
+
+// On a phone the export goes to the share sheet, so he can send it straight on. Not every
+// browser shares .json files, so a .txt with the same contents comes second and a download last.
+async function exportRatings() {
+  const body = exportBody(), count = Object.keys(state.ratings).length;
+  const part = (DATA.version.match(/part(\w+)/) || [0, DATA.version.split("-")[0]])[1];
+  const name = `plate-ratings-part${part}-${new Date().toISOString().slice(0, 10)}-${count}`;
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+    for (const [ending, type] of [["json", "application/json"], ["txt", "text/plain"]]) {
+      const files = [new File([body], `${name}.${ending}`, { type })];
+      if (!navigator.canShare({ files })) continue;
+      try {
+        await navigator.share({ files });
+        exported(`Shared your ${count} ratings.`);
+        return;
+      } catch (error) {
+        if (error.name === "AbortError") { exported("Nothing was sent yet. Your ratings are still saved here."); return; }
+      }
+    }
+  }
   const link = document.createElement("a");
-  const stamp = new Date().toISOString().slice(0, 10);
-  link.href = URL.createObjectURL(blob);
-  link.download = `plate-ratings-part${(DATA.version.match(/part(\w+)/) || [0, DATA.version.split("-")[0]])[1]}-${stamp}-${ratings.length}.json`;
+  link.href = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  link.download = `${name}.json`;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  exported(`Your ${count} ratings are in ${name}.json, in your downloads. Send that file back.`);
+}
+
+function exported(text) {
+  $("exportedText").textContent = text + " If that didn't work, copy them and paste them into a message.";
+  $("copy").textContent = "Copy ratings as text";
+  $("exported").hidden = false;
+}
+
+async function copyRatings() {
+  const text = JSON.stringify(JSON.parse(exportBody()));
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch (_) {
+    const area = document.createElement("textarea");  // pages opened from a file may not use the clipboard directly
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    done = document.execCommand("copy");
+    area.remove();
+  }
+  $("copy").textContent = done ? "Copied" : "Copying didn't work";
 }
 
 // keys row
 for (let k = 1; k <= 9; k++) {
   const b = document.createElement("button");
   b.textContent = k;
-  b.addEventListener("click", () => rate(k));
+  b.addEventListener("click", () => { if (performance.now() - shownAt > 250) rate(k); });  // a double tap must not rate the next plate too
   $("keys").appendChild(b);
 }
 
@@ -574,11 +748,14 @@ $("brushUp").addEventListener("click", () => setBrush(1));
 $("skip").addEventListener("click", skip);
 $("export").addEventListener("click", exportRatings);
 $("export2").addEventListener("click", exportRatings);
+$("copy").addEventListener("click", copyRatings);
+$("exportedOk").addEventListener("click", () => { $("exported").hidden = true; });
 document.addEventListener("keydown", (e) => {
   if ($("rate").hidden && $("done").hidden) {
     if (e.key === "Enter") $("go").click();
     return;
   }
+  if (e.repeat && e.key !== "[" && e.key !== "]") return;  // a held key rates one plate, not many
   if (e.key >= "1" && e.key <= "9") rate(+e.key);
   else if (e.key === "s" || e.key === "S" || e.key === "0") skip();
   else if (e.key === "o" || e.key === "O") toggleOrig();
