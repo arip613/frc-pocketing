@@ -183,6 +183,13 @@ No terminal needed:
 
 From a terminal it is `.venv\Scripts\python.exe -X utf8 -I -m frcpocket.web`.
 
+### Trying the new sketch engine
+
+`.venv/bin/python -I -m frcpocket.web --sketch` (Windows: **start-new.bat**) puts the sketch
+engine's designs first, ahead of the usual ones. It draws ribs between holes and refines them
+against a cost fitted to the expert's ratings (`docs/designNotes.md`, section 18). It is not
+the default until he has rated its designs.
+
 Open http://127.0.0.1:7861 (front end in `src/frcpocket/webui/`). Pick a STEP, set the
 rules (inch values show their fraction), generate, click through designs A–F (arrow
 keys work; scroll to zoom the preview, drag to pan, double-click to fit), rate, and

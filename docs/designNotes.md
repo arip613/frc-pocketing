@@ -495,6 +495,33 @@ Grades: `data/curation/claudeBlindGrades.json` (no training code reads them).
 - Unlike the earlier Claude grades (section 10) these don't clash with him: trained on them
   alone, the chooser still agrees with 65% of his preferences.
 
+## 18. Drawing instead of judging: hand-drawn plates and the sketch engine (2026-12-28)
+
+Section 17 showed that a better judge gains little, so the work went into better designs.
+
+- **Hand-drawn plates (round H1).** `handDraw.py` builds a design from rib paths written by
+  hand (`data/curation/handDrawn.json`, e.g. `h3-h7-w4.2,0`: hole 3 to hole 7 to the wall).
+  Claude drew 24 of the expert's lowest-rated plates that way: ribs from hole to hole, even
+  triangles where the plate is open, symmetric where the plate is. All 24 pass the validator,
+  the structural floor and the export match.
+- **The generators don't draw like that.** On 8 of those plates, 93 proposals each: the ML
+  generators repeat a few layouts, and the truss engine draws tidy patterns that ignore the
+  holes. A chooser can't pick what isn't there.
+- **What he marks down, as a cost.** New layout traits were fitted to his 741 preferences as
+  penalties only (no weight may go below zero, so an optimiser can't find a loophole in it).
+  Held out by plate it sides with him on 69% (the v6 chooser 67% on the same folds), and the
+  design it ranks first averages 5.2 with him (v6 5.1). In order of weight: weight left in,
+  asymmetry on a symmetric plate, big pockets, ribs running every which way, grids (they lose
+  about 7 of 10 comparisons), unpocketed patches (lose 2 of 3), bent pockets, and ribs that
+  meet away from holes. "Every which way" alone added 1.5 points and helped on all four kinds
+  of his feedback.
+- **The sketch engine (`sketch.py`)** starts from ribs between holes, evenly spaced wall
+  points and a few free points, then tries about 6,000 small edits (add, drop, flip or re-aim
+  a rib, slide a point, put in an X) and keeps those that lower the cost (simulated
+  annealing, about 3 ms an edit). Mirror images are drawn together. Terms not from his
+  ratings: long corridors (from his hand edits), sharp rib angles, loose holes, pockets
+  closer than a rib. Six designs per plate; the cheapest sound one leads.
+
 ## Sources
 
 See `data/sources.jsonl` for the per-item log (URL, timestamp, license, sha256,

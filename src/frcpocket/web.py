@@ -3,6 +3,7 @@ rate them, export the pocketed STEP. Same pipeline as the Gradio app.
 
     python -I -m frcpocket.web        then open http://127.0.0.1:7861
     (Windows: double-click windows/install.bat once, then windows/start.bat.)
+    Add --sketch to try the new sketch engine (windows/start-new.bat).
 """
 
 import hashlib
@@ -205,10 +206,18 @@ def openWhenReady(url, attempts=240):
 
 
 def main():
+    import argparse
     import os
     import threading
 
     import uvicorn
+
+    from frcpocket import pocketer as pocketerModule
+
+    parser = argparse.ArgumentParser(description="Plate pocketer web UI")
+    parser.add_argument("--sketch", action="store_true", help="lead with the new sketch engine's designs (not rated by the expert yet)")
+    if parser.parse_args().sketch:
+        pocketerModule.useSketch = True
 
     host, port = "127.0.0.1", 7861
     if os.environ.get("FRCPOCKET_OPEN_BROWSER") == "1":
