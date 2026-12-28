@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plate Rater</title>
+<meta name="claude:search" content="A rating page for lightening pockets in flat metal robot plates. It shows one plate drawing at a time and you score it from 1 to 9. You can zoom in, compare it with the bare plate, draw ribs or erase them, and export the ratings. Plain light page with a large drawing above nine number buttons. A design survey or scoring tool.">
 <style>
   :root {
     --bg: #fafaf8;
@@ -188,7 +189,7 @@
   <section class="start" id="start">
     <h1>Plate Rater</h1>
     <noscript><style>#go { display: none; }</style><p class="noScript"><b>This is only a preview, so the buttons won't work here.</b> Open the page in a web browser instead. iPhones can't do that with a file: use a computer, or ask for a web link.</p></noscript>
-    <p>You'll see FRC plates with lightening pockets, one at a time. Some were designed by teams and vendors, some by a pocketing tool we're training. Rate each one on how good the pocketing is, the way you would if a teammate showed it to you in a design review.</p>
+    <p>You'll see FRC plates with lightening pockets, one at a time. The pocketing comes from several places, including a tool we're training, and the page doesn't say which is which. Rate each one on how good the pocketing is, the way you would if a teammate showed it to you in a design review.</p>
     <ul>
       <li><b>1</b> means you'd send it back. <b>9</b> means you'd cut it as is.</li>
       <li>Judge the pocketing, not the plate outline or the hole layout. Those are fixed.</li>
@@ -199,7 +200,7 @@
       <li class="touchOnly"><b>Draw</b> lets you fix the design: add a rib, erase one, or circle a problem. Totally optional.</li>
       <li class="keysOnly"><b>O</b> (or the button above the plate) shows the plate with no pockets next to the team's own pocketed version, where there is one.</li>
       <li class="keysOnly"><b>D</b> lets you fix the design by hand: <b>Add rib</b> (drag a straight line), <b>Eraser</b> (paint over material to cut it away, such as a rib the tool shouldn't have made; <b>[</b> and <b>]</b> change its size), or the <b>Marker</b> to circle a problem. Drawings are saved with your ratings and come back in the export.</li>
-      <li>Your progress is saved in this browser. You can stop and export at any point, even after 50.</li>
+      <li>Your progress is saved <span id="where">in this browser</span>. You can stop and export at any point, even after 50.</li>
       <li id="priority" hidden></li>
     </ul>
     <div class="row">
@@ -273,8 +274,81 @@ function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (_) { return null; }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); $("saved").textContent = "saved"; } catch (_) { $("saved").textContent = "not saved (export soon)"; }
+  state.at = Date.now();
+  let kept = true;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { kept = false; }
+  if (online) { $("saved").textContent = "saving"; sendSoon(); } else $("saved").textContent = kept ? "saved" : "not saved (export soon)";
 }
+
+// --- when the page is hosted on claude.ai: progress is also kept online, one document per
+// person, so it follows him between devices and his ratings can be read without an export
+let online = null, fileSaver = null, sendTimer = 0, sending = false, sendAgain = false;
+
+function sendSoon() {
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(send, 700);
+}
+
+async function send() {
+  clearTimeout(sendTimer);
+  if (!online) return;
+  if (sending) { sendAgain = true; return; }
+  sending = true;
+  try {
+    await online.set({ version: DATA.version, rater: state.rater, at: state.at || 0, count: Object.keys(state.ratings).length, state: JSON.stringify(state) });
+    $("saved").textContent = "saved online";
+  } catch (_) {
+    $("saved").textContent = "not saved online yet";
+    if (!sendAgain) sendTimer = setTimeout(send, 15000);
+  }
+  sending = false;
+  if (sendAgain) { sendAgain = false; send(); }
+}
+
+// Progress from another device. The same person's newer copy replaces the older one; if both
+// places were rated separately, the two are put together.
+function adopt(saved) {
+  if (!saved || !saved.ratings || !saved.order || saved.order.length !== DATA.items.length) return;
+  const here = Object.keys(state.ratings).length;
+  if (saved.rater === state.rater || !here) {
+    if (here && (saved.at || 0) <= (state.at || 0)) return;
+    state = { drawings: {}, ...saved };
+  } else {
+    const idOf = (k) => DATA.items[k].i;
+    const ratings = { ...saved.ratings, ...state.ratings };
+    const passed = new Set([...saved.order.slice(0, saved.pos), ...state.order.slice(0, state.pos)]);  // rated or skipped
+    const done = [...passed], rest = state.order.filter((k) => !passed.has(k) && !(idOf(k) in ratings));
+    state = { ...state, ratings, drawings: { ...saved.drawings, ...state.drawings }, order: done.concat(rest), pos: done.length, history: [] };
+  }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { /* kept online */ }
+  greet();
+  if (!$("rate").hidden || !$("done").hidden) { $("done").hidden = true; $("rate").hidden = false; show(); }
+}
+
+async function connect() {
+  if (!window.claude || !window.claude.use) return;
+  window.claude.use("downloads").then((found) => { fileSaver = found; }, () => {});
+  try {
+    const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
+    const me = db && user ? await user.id() : null;
+    if (!me) return;
+    const mine = db.doc("raters/" + me);
+    let known = false;
+    const stop = mine.onSnapshot((snap) => {
+      if (known || snap.metadata.fromCache) return;  // wait for what is really stored
+      known = true;
+      setTimeout(() => stop(), 0);
+      let saved = null;
+      try { saved = snap.exists && snap.data().version === DATA.version ? JSON.parse(snap.data().state) : null; } catch (_) { /* unreadable: keep this copy */ }
+      adopt(saved);
+      online = mine;
+      $("where").textContent = "online with this page";
+      $("saved").textContent = "saved online";
+      if (Object.keys(state.ratings).length && (!saved || (saved.at || 0) !== (state.at || 0))) sendSoon();
+    }, () => {});
+  } catch (_) { /* not available here: this browser's own copy and the export still work */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && online && $("saved").textContent === "saving") send(); });
 
 // One shuffled order per browser, kept across visits.
 // Shuffled within each section; sections keep their order (most useful first).
@@ -667,6 +741,16 @@ async function exportRatings() {
   const body = exportBody(), count = Object.keys(state.ratings).length;
   const part = (DATA.version.match(/part(\w+)/) || [0, DATA.version.split("-")[0]])[1];
   const name = `plate-ratings-part${part}-${new Date().toISOString().slice(0, 10)}-${count}`;
+  if (window.claude && window.claude.use) {  // hosted: plain downloads and sharing are blocked there
+    if (!fileSaver) { exported(`Files can't be saved from here.`, `Copy your ${count} ratings and paste them into a message.`); return; }
+    try {
+      await fileSaver.save({ filename: `${name}.json`, data: body });
+      exported(`Your ${count} ratings are in ${name}.json.`);
+    } catch (error) {
+      exported(error && error.code === "declined" ? "No file was saved. Your ratings are still here." : "The file couldn't be saved.");
+    }
+    return;
+  }
   if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
     for (const [ending, type] of [["json", "application/json"], ["txt", "text/plain"]]) {
       const files = [new File([body], `${name}.${ending}`, { type })];
@@ -690,8 +774,8 @@ async function exportRatings() {
   exported(`Your ${count} ratings are in ${name}.json, in your downloads. Send that file back.`);
 }
 
-function exported(text) {
-  $("exportedText").textContent = text + " If that didn't work, copy them and paste them into a message.";
+function exported(text, next = "If that didn't work, copy them and paste them into a message.") {
+  $("exportedText").textContent = text + " " + (online ? "They're also saved online with this page. " : "") + next;
   $("copy").textContent = "Copy ratings as text";
   $("exported").hidden = false;
 }
@@ -727,10 +811,13 @@ if (firstSection()) {
     `Hit <b>Export ratings</b> now so nothing gets lost. The ${rest} left are optional extras; keep going if you have time ` +
     `(export again at the end, the new file includes everything).`;
 }
-if (Object.keys(state.ratings).length) {
-  $("resume").textContent = `Welcome back: ${Object.keys(state.ratings).length} already rated, picking up where you left off.`;
+function greet() {
+  const rated = Object.keys(state.ratings).length;
+  if (!rated) return;
+  $("resume").textContent = `Welcome back: ${rated} already rated, picking up where you left off.`;
   $("go").textContent = "Continue";
 }
+greet();
 $("go").addEventListener("click", () => {
   save();
   $("start").hidden = true;
@@ -767,6 +854,7 @@ document.addEventListener("keydown", (e) => {
   else if (drawOn && e.key === "]") setBrush(1);
   else if (e.key === "Backspace" || e.key === "z" || e.key === "Z") { e.preventDefault(); undo(); }
 });
+connect();
 </script>
 </body>
 </html>
