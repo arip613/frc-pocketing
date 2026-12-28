@@ -17,11 +17,13 @@ layout.makeLayout from the final ribs, like every other design.
 
 import math
 import multiprocessing
+import time
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 import shapely
-from scipy.spatial import Delaunay
+from scipy.spatial import Delaunay, QhullError
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
@@ -46,6 +48,7 @@ minNodeDegrees, minHoleDegrees, minCrossDegrees, minWallDegrees = 38.0, 25.0, 50
 goldArea = (-0.27188515, 0.70203026, 4.1159163)  # gold pocket size against plate size, as the looks scorer fitted it
 symmetryThreshold = 0.95  # material IoU with its image above this counts as symmetric
 steps = 6000  # edits tried per design (about 2 ms each)
+timeLimit = 60.0  # seconds per design: plates with very many holes stop here, cooled all the same
 hot, cold = 0.16, 0.006  # annealing temperatures, in cost units
 variants = ((1.0, 0), (0.85, 1), (1.15, 2), (0.7, 3), (1.0, 4), (0.85, 5))  # (pocket size factor, seed) of each design
 
@@ -120,6 +123,8 @@ class Sketch:
         self.rings = wallCenterline(plate, params)
         self.centre = plate.outline.buffer(-0.45 * params.wallIn, quad_segs=6)
         shapely.prepare(self.centre)
+        self.roomy = plate.outline.buffer(-0.2 * params.wallIn, quad_segs=6)  # mirror images may land a little off
+        shapely.prepare(self.roomy)
         self.deep = plate.outline.buffer(-params.wallIn - 1.3 * self.rib, quad_segs=6)
         shapely.prepare(self.deep)
         self.holes = np.array(plate.features, dtype=object)
@@ -132,9 +137,15 @@ class Sketch:
         self.walls = {}
         self.cluster, self.onWall = self.clusters()
         self.maps = self.symmetries()
-        # Which hole each hole lands on in every mirror image.
+        # Which hole each hole lands on in every mirror image (None: no hole there).
         centres = np.array([featureCenter(hole).coords[0] for hole in plate.features]).reshape(-1, 2)
         self.images = [[int(np.argmin(np.hypot(*(centres - (m[:, :2] @ c + m[:, 2])).T))) for c in centres] for m in self.maps]
+        self.anchors = anchors = np.array([self.anchorOf(k) for k in range(len(centres))]).reshape(-1, 2)
+        for m, images in zip(self.maps, self.images):  # an odd hole lands on no other
+            for k, c in enumerate(anchors):
+                reach = params.boss + math.sqrt(plate.features[images[k]].area / math.pi)
+                if math.dist(m[:, :2] @ c + m[:, 2], anchors[images[k]]) > reach:
+                    images[k] = None
         self.crumb = max(params.minPocketArea, 0.2 * designFeatures.referencePocketArea(math.sqrt(plate.materialArea)) * params.pocketSizeFactor)
         self.crumb = max(self.crumb, crumbShare * targetArea(plate, params))
         self.minWidth = params.minPocketWidth
@@ -246,12 +257,22 @@ class Sketch:
         if a[2] == "h" and b[2] == "h" and self.cluster[a[3]] == self.cluster[b[3]]:
             return False
         ends = {self.cluster[n[3]] for n in (a, b) if n[2] == "h"}
-        if len(self.holes):
-            distance = shapely.distance(self.holes, line)
-            for k in np.nonzero(distance < self.params.boss + 0.35 * self.rib)[0]:
-                if self.cluster[k] not in ends:
-                    return False
+        if not self.clearOfHoles(line, ends):
+            return False
+        for m, images in zip(self.maps, self.images):  # its mirror images have to fit too
+            p, q = (m[:, :2] @ n[:2] + m[:, 2] for n in (a, b))
+            line = LineString([p, q])
+            lands = {self.cluster[images[n[3]]] for n in (a, b) if n[2] == "h" and images[n[3]] is not None}
+            if not self.roomy.covers(line) or not self.clearOfHoles(line, lands):
+                return False
         return not self.hugsWall(a, b)
+
+    def clearOfHoles(self, line, ends):
+        """The line keeps off every hole outside the groups it ends at."""
+        if not len(self.holes):
+            return True
+        near = np.nonzero(shapely.distance(self.holes, line) < self.params.boss + 0.35 * self.rib)[0]
+        return all(self.cluster[k] in ends for k in near)
 
     def hugsWall(self, a, b):
         """Most of the rib runs beside a wall, too near for a pocket between them. A rib across
@@ -270,7 +291,7 @@ class Sketch:
     def start(self):
         nodes = []
         for k, feature in enumerate(self.plate.features):
-            nodes.append([*self.anchorOf(k), "h", k])
+            nodes.append([*self.anchors[k].tolist(), "h", k])
         taken = [n[:2] for n in nodes]
         for ring in self.rings:
             count = max(3, int(round(ring.length / self.side)))
@@ -299,8 +320,12 @@ class Sketch:
         self.nodes = nodes
         points = np.array([n[:2] for n in nodes])
         self.edges = set()
-        if len(points) >= 4:
-            for simplex in Delaunay(points).simplices:
+        try:
+            simplices = Delaunay(points).simplices if len(points) >= 4 else []
+        except QhullError:  # every point on one line (a thin strap): start without ribs
+            simplices = []
+        if len(simplices):
+            for simplex in simplices:
                 for a, b in ((0, 1), (1, 2), (0, 2)):
                     i, j = sorted((int(simplex[a]), int(simplex[b])))
                     if self.allowed(i, j) and self.isOriginal(0.5 * (points[i] + points[j])):
@@ -453,6 +478,8 @@ class Sketch:
                 return g
             if g[0] == "h":
                 hole = self.images[m][nodes[i][3]]
+                if hole is None:
+                    return ("f", i, m)
                 return "wall" if self.cluster[hole] in self.onWall else ("h", self.cluster[hole])
             q = self.maps[m][:, :2] @ nodes[i][:2] + self.maps[m][:, 2]
             return g if math.dist(q, nodes[i][:2]) < 0.3 * self.rib else (*g, m)
@@ -464,9 +491,14 @@ class Sketch:
                 a, b = image(i, m), image(j, m)
                 if a == b:
                     continue
+                if m is not None:  # a rib lying on the mirror line is its own image
+                    here, there = (np.array([nodes[i][:2], nodes[j][:2]]) for _ in range(2))
+                    there = there @ self.maps[m][:, :2].T + self.maps[m][:, 2]
+                    if min(np.abs(here - there).max(), np.abs(here - there[::-1]).max()) < 0.3 * self.rib:
+                        continue
                 if m is not None and nodes[i][2] == nodes[j][2] == "h":  # an image already drawn itself
-                    twin = tuple(sorted((self.images[m][nodes[i][3]], self.images[m][nodes[j][3]])))
-                    if twin in drawn:
+                    twin = {self.images[m][nodes[i][3]], self.images[m][nodes[j][3]]}
+                    if None not in twin and tuple(sorted(twin)) in drawn:
                         continue
                 for g in {a, b}:
                     ribs[g] = ribs.get(g, 0) + 1
@@ -578,8 +610,12 @@ class Sketch:
         self.start()
         now = self.cost()
         best = (now, [list(n) for n in self.nodes], set(self.edges))
+        started = time.monotonic()
         for k in range(count):
-            heat = hot * (cold / hot) ** (k / max(count - 1, 1))
+            done = max(k / max(count - 1, 1), (time.monotonic() - started) / timeLimit)
+            if done > 1:
+                break
+            heat = hot * (cold / hot) ** done
             trial = self.edit()
             if trial is None:
                 continue
@@ -651,7 +687,15 @@ class Sketch:
 
 
 def sketchJob(plate, params, size, seed, count):
-    """One design (in a worker process): (its cost at the plain pocket size, layout or None)."""
+    """One design (in a worker process): (its cost at the plain pocket size, layout or None).
+    A plate the geometry library trips over gets no sketch rather than an error."""
+    try:
+        return sketchOne(plate, params, size, seed, count)
+    except (shapely.errors.GEOSException, ValueError, IndexError):
+        return 99.0, None
+
+
+def sketchOne(plate, params, size, seed, count):
     from frcpocket import polish, validator
     from frcpocket.generator import fillJunkPockets
 
@@ -679,12 +723,21 @@ class SketchEngine:
             return []
         jobs = [(plate, params, size, 1000 * seed + extra, self.count) for size, extra in variants[:max(1, count)]]
         if self.workers > 1:
-            if self.pool is None:
-                self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
-            done = list(self.pool.map(sketchJob, *zip(*jobs)))
+            done = self.spread(jobs)
         else:
             done = [sketchJob(*job) for job in jobs]
         done = sorted((item for item in done if item[1] is not None), key=lambda item: item[0])
         for cost, layout in done:
             layout.name = f"sketch {cost:.2f}"
         return [layout for _, layout in done]
+
+    def spread(self, jobs):
+        """The jobs over the worker processes; a crashed pool is started again once."""
+        for _ in range(2):
+            if self.pool is None:
+                self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
+            try:
+                return list(self.pool.map(sketchJob, *zip(*jobs)))
+            except BrokenProcessPool:
+                self.pool = None
+        return []

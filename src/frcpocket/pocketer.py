@@ -86,7 +86,8 @@ class Pocketer:
         returns the first attempt that has a sound ML design; each result notes the settings
         used in result["relaxed"]."""
         sketches = self.sketched(plate, params, max(1, round(count * sketchShare)), seed) if self.sketcher else []
-        if any(result["sound"] for result in sketches):
+        sketches = [result for result in sketches if result["sound"]]
+        if sketches:
             others = self._candidates(plate, params, max(1, count - len(sketches)), proposals, seed, polish)
             return self.withSketches(sketches, others, count)
         results = self._candidates(plate, params, count, proposals, seed, polish)
@@ -122,8 +123,7 @@ class Pocketer:
     @staticmethod
     def withSketches(sketches, others, count):
         """Sound sketches first, then the other designs in their own order, weak ones last."""
-        results = [r for r in sketches if r["sound"]] + others
-        return sorted(results, key=lambda r: not r["sound"])[:max(1, count)]
+        return sorted(sketches + others, key=lambda r: not r["sound"])[:max(1, count)]
 
     def _candidates(self, plate, params, count, proposals, seed, polish):
         polish = polishPass.enabled if polish is None else polish
@@ -248,7 +248,7 @@ class CombinedPocketer:
         for index, pocketer in enumerate(self.pocketers):
             for result in pocketer.candidates(plate, params, count=2, **kwargs):
                 result["modelSet"] = index
-                (finalists if result["source"] == "ML generator" else baselines).append(result)
+                (baselines if result["source"] == "truss baseline" else finalists).append(result)
         unique = []
         for result in sorted(finalists, key=lambda r: (not r["sound"], -r["removed"])):
             pockets = unary_union(result["layout"].pockets)

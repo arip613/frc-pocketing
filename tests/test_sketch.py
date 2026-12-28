@@ -51,3 +51,35 @@ def test_hand_drawn_paths_split_at_junctions():
     assert validator.validateLayout(plate, used, layout.pockets).passed
     middle = [k for k, node in enumerate(layout.graph.nodes) if abs(node.x - 4) < 1e-6 and abs(node.y - 2) < 1e-6]
     assert len(middle) == 1 and sum(middle[0] in rib for rib in layout.ribs) == 4
+
+
+def test_thin_strap_gives_no_error():
+    holes = [Point(x + 0.5, 0.5).buffer(0.1005, quad_segs=16) for x in range(12)]
+    strap = Plate(outline=box(0, 0, 12, 1), features=holes, thicknessIn=0.25)
+    for layout in sketch.SketchEngine(count=200).propose(strap, params, count=1):
+        assert validator.validateLayout(strap, params, layout.pockets).passed
+
+
+def test_mirror_images_keep_off_an_odd_hole():
+    plate = boltPlate()
+    plate.features.append(Point(6.6, 2.9).buffer(0.1005, quad_segs=16))
+    drawing = sketch.Sketch(plate, params)
+    assert drawing.maps, "one odd hole should not break the symmetry"
+    drawing.run(500)
+    layout = drawing.layout()
+    odd = plate.features[-1]
+    for a, b in layout.ribs:
+        ends = {layout.graph.nodes[k].featureIndex for k in (a, b)}
+        if len(plate.features) - 1 not in ends:
+            assert layout.graph.segment((a, b)).distance(odd) > 0.1
+
+
+def test_an_odd_hole_has_no_mirror_image():
+    plate = boltPlate()
+    plate.features.append(Point(6.6, 2.9).buffer(0.1005, quad_segs=16))
+    drawing = sketch.Sketch(plate, params)
+    odd = len(plate.features) - 1
+    for images in drawing.images:
+        assert images[odd] is None
+        assert odd not in images
+        assert None not in images[:odd]

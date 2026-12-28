@@ -151,8 +151,13 @@ def principalAngle(polygon):
 
 
 def iou(a, b):
-    union = a.union(b).area
-    return a.intersection(b).area / union if union > 0 else 1.0
+    try:
+        union, shared = a.union(b).area, a.intersection(b).area
+    except shapely.errors.GEOSException:  # nearly coincident edges: drop detail under 0.001 in
+        a, b = a.simplify(1e-3), b.simplify(1e-3)
+        shared = a.intersection(b).area
+        union = a.area + b.area - shared
+    return shared / union if union > 0 else 1.0
 
 
 def symmetryScore(outline, pockets):

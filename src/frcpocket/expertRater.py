@@ -190,6 +190,10 @@ def compose(sectionFiles, outName, carry=()):
         assert not any(isHoldout(known[i].get("plateId") or known[i]["sheet"]) for i in ids), "held-out plates are never shown"
         items += [pageItem(dict(known[i], id=i)) for i in ids]
         sections.append(len(ids))
+    # ingest accepts only designs listed in an items_part* file
+    listed = outDir / f"items_{Path(outName).stem.removeprefix('plate-rater-')}.jsonl"
+    assert listed.name.startswith("items_part"), "name the page plate-rater-part<n>.html"
+    listed.write_text("".join(json.dumps({"id": item["i"], "kind": "generated", "plateId": plateOf(item["i"])}) + "\n" for item in items))
     migrate = [re.search(r'"version":"([^"]+)"', (outDir / name).read_text()).group(1) for name in carry]
     digest = hashlib.sha1("".join(item["i"] for item in items).encode()).hexdigest()[:6]
     data = json.dumps(withOriginals({"version": f"{Path(outName).stem}-{digest}", "migrate": migrate, "sections": sections,
@@ -331,13 +335,17 @@ def ingest(paths):
     have = {(r["id"], r["rater"], r["rating"]) for r in map(json.loads, ratingsPath.read_text().splitlines())} \
         if ratingsPath.exists() else set()
     added = skipped = 0
+    unknown = set()
     with open(ratingsPath, "a") as handle:
         for path in paths:
             export = json.loads(Path(path).read_text())
             # A random id per browser (pages before 2026-10-30 evening sent the rater's name).
             rater = "expert:" + (export.get("rater") or Path(path).stem).strip().lower().replace(" ", "_")
             for entry in export["ratings"]:
-                if entry["id"] not in known or not 1 <= int(entry["rating"]) <= 9:
+                if entry["id"] not in known:
+                    unknown.add(entry["id"])
+                    continue
+                if not 1 <= int(entry["rating"]) <= 9:
                     continue
                 if (entry["id"], rater, int(entry["rating"])) in have:
                     skipped += 1
@@ -350,6 +358,8 @@ def ingest(paths):
                                          "ingested": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
                 added += 1
     print(f"added {added} ratings to {ratingsPath}" + (f" ({skipped} already there)" if skipped else ""))
+    if unknown:
+        print(f"WARNING: {len(unknown)} rated designs are on no known page and were NOT added, e.g. {sorted(unknown)[:3]}")
     # Drawings: strokes in plate inches, in the design's own frame, in the order drawn. "rib" is
     # a straight line where he'd add a rib, "cut" an eraser stroke (material he'd remove; both
     # carry their width), "mark" a freehand mark (circling a problem). See editedPockets().
