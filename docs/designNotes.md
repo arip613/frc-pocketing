@@ -539,9 +539,17 @@ Section 17 showed that a better judge gains little, so the work went into better
   now fill them), worker processes that outlived a killed server (`workers.py`), and about
   600 MB per worker for libraries it didn't need (now 50 to 365 MB).
 - **Opt-in until he has rated it:** `python -I -m frcpocket.web --sketch`. Without the flag
-  nothing changes. `plate-rater-part9.html` shows, one at a time in shuffled order and
-  unlabelled, the live design, the hand-drawn one and the sketch of the same 24 plates, then
-  live and sketch on 50 more plates. His average rating decides whether it becomes the default.
+  the designs are the same as before.
+- **The test that decides (`plate-rater-part9.html`, 264 designs, unlabelled, one at a time).**
+  The 24 hand-drawn plates were picked because he had rated earlier designs of them low, which
+  handicaps the live tool there, so they can't decide anything between live and sketch. The
+  other 50 plates can: nobody picked them by rating, and he has rated neither design. First 72:
+  18 of those fair plates (live, sketch) and 12 hand-drawn ones (live, by hand, sketch). Then
+  the other 32 fair plates, the other 12 hand-drawn ones, and last 92 designs from the page
+  before it. The rule, set before he has seen any of it: the sketch engine is proposed as the
+  default if, on at least 30 fair plates, its design A averages higher with him and the 95%
+  interval of its lead stays above zero. Otherwise it stays opt-in.
+  `expertRater ingest <file>`, then `expertRater versus L3f S4` prints exactly that.
 
 ## Sources
 

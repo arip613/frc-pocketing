@@ -6,6 +6,7 @@ pocketed plates, shuffled together and never labelled. Held-out plates are never
 
     python -I -m frcpocket.expertRater build --part 1   # -> data/curation/expert/
     python -I -m frcpocket.expertRater ingest <ratings.json> [...]
+    python -I -m frcpocket.expertRater versus L3f S4 H1   # his average rating of each round, same plates
     python -I -m frcpocket.expertRater edits   # round E1 from his hand edits
 
 Each part holds only designs that no earlier part showed, so a rater can do part 1 now
@@ -28,6 +29,7 @@ import random
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 from shapely.geometry import Polygon
 
 from frcpocket.splits import isHoldout, loadRecords
@@ -383,9 +385,42 @@ def ingest(paths):
         print(f"added {drawn} drawings to {drawingsPath}")
 
 
+def versus(rounds):
+    """His average rating of design A of each round, on the plates where he rated all of them,
+    and each round's lead over the first with a 95% interval (bootstrap over plates). Plates
+    drawn by hand (round H1) are reported apart: they were picked because he had rated earlier
+    designs of them low, so only the other plates are a fair test of a new version."""
+    latest = {}
+    for entry in map(json.loads, ratingsPath.read_text().splitlines()):
+        latest[entry["id"]] = entry["rating"]  # his last word on each design
+    picked = {json.loads(line)["sheet"] for line in (sheetRoot / "H1/candidates.jsonl").open()}
+    rows = {}
+    for key, rating in latest.items():
+        kind, name, plate, number = key.split(":") if key.count(":") == 3 else (None,) * 4
+        if kind == "sheet" and name in rounds and number == "1":
+            rows.setdefault(plate, {})[name] = rating
+    rows = {plate: row for plate, row in rows.items() if len(row) == len(rounds)}
+    rng = np.random.default_rng(0)
+    leads = {}
+    for title, plates in (("fair plates", [p for p in rows if p not in picked]), ("hand-drawn plates", [p for p in rows if p in picked])):
+        print(f"{title}: {len(plates)} rated in every round")
+        if not plates:
+            continue
+        table = np.array([[rows[p][name] for name in rounds] for p in plates], float)
+        for k, name in enumerate(rounds):
+            line = f"  {name}: average {table[:, k].mean():.2f}"
+            if k:
+                lead = table[:, k] - table[:, 0]
+                low, high = np.percentile(lead[rng.integers(0, len(lead), (10000, len(lead)))].mean(axis=1), [2.5, 97.5])
+                line += f", lead over {rounds[0]} {lead.mean():+.2f} (95% {low:+.2f} to {high:+.2f}), better on {(lead > 0).sum()}, worse on {(lead < 0).sum()}"
+                leads[title, name] = (len(lead), lead.mean(), low, high)
+            print(line)
+    return leads
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["build", "rewrap", "combine", "compose", "ingest", "edits"])
+    parser.add_argument("action", choices=["build", "rewrap", "combine", "compose", "ingest", "edits", "versus"])
     parser.add_argument("files", nargs="*")
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--part", type=int, default=1)
@@ -408,6 +443,8 @@ def main():
         compose(args.files, args.out, tuple(filter(None, args.carry.split(","))))
     elif args.action == "edits":
         buildEdits()
+    elif args.action == "versus":
+        versus(args.files)
     else:
         ingest(args.files)
 

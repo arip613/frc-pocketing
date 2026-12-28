@@ -17,3 +17,16 @@ def test_every_design_on_a_composed_page_can_be_ingested(tmp_path, monkeypatch):
     expertRater.ingest([tmp_path / "export.json"])
     assert [json.loads(line)["id"] for line in (tmp_path / "ratings.jsonl").open()] == ids
     assert json.loads((tmp_path / "drawings.jsonl").read_text())["id"] == ids[0]
+
+
+def test_versus_pairs_plates_and_keeps_the_picked_ones_apart(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(expertRater, "ratingsPath", tmp_path / "ratings.jsonl")
+    picked = json.loads((expertRater.sheetRoot / "H1/candidates.jsonl").open().readline())["sheet"]
+    rows = [(f"sheet:old:p{k}:1", 4) for k in range(20)] + [(f"sheet:new:p{k}:1", 6) for k in range(20)]
+    rows += [("sheet:old:alone:1", 9), ("sheet:new:p0:1", 5), ("sheet:new:p1:2", 1)]  # unpaired, a changed mind, not design A
+    rows += [(f"sheet:old:{picked}:1", 1), (f"sheet:new:{picked}:1", 9)]
+    (tmp_path / "ratings.jsonl").write_text("".join(json.dumps({"id": i, "rating": r}) + "\n" for i, r in rows))
+    leads = expertRater.versus(["old", "new"])
+    count, lead, low, high = leads["fair plates", "new"]
+    assert count == 20 and abs(lead - 1.95) < 1e-9 and low > 1.5 and high <= 2.0
+    assert leads["hand-drawn plates", "new"][:2] == (1, 8.0)

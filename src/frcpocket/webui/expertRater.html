@@ -529,7 +529,7 @@ function exportRatings() {
   const link = document.createElement("a");
   const stamp = new Date().toISOString().slice(0, 10);
   link.href = URL.createObjectURL(blob);
-  link.download = `plate-ratings-part${DATA.version.split("-")[0]}-${stamp}-${ratings.length}.json`;
+  link.download = `plate-ratings-part${(DATA.version.match(/part(\w+)/) || [0, DATA.version.split("-")[0]])[1]}-${stamp}-${ratings.length}.json`;
   document.body.appendChild(link);
   link.click();
   link.remove();
