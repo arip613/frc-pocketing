@@ -32,11 +32,11 @@ from frcpocket.plate import featureCenter, isOpening
 # Penalty weights, fitted to the expert's preferences with every weight held at or above zero.
 # big/small are measured against sizeFactor x the gold pocket size for the plate.
 weights = {"heavy": 11.5, "big": 9.0, "small": 0.4, "spread": 0.2, "long": 0.6, "concave": 3.2, "grid": 5.2,
-           "blob": 35.0, "free": 0.7, "directions": 4.3, "offHole": 3.8, "uneven": 0.9, "thin": 2.8}
+           "blob": 20.0, "lost": 10.0, "free": 0.7, "directions": 4.3, "offHole": 3.8, "uneven": 0.9, "thin": 2.8}
 sizeFactor = 1.1
 # Not from his data (no design he saw breaks these): what makes a layout cuttable and sound.
 sharpWeight, angleWeight, looseHoleWeight, singleRibWeight, deadEndWeight, bendWeight = 1.0, 0.6, 3.0, 0.4, 1.0, 0.25
-closeWeight = 1.5  # per pair of pockets less than a rib apart (the pocket builder would cut one away)
+closeWeight = 5.0  # per pair of pockets less than a rib apart (the pocket builder would cut one away)
 # He splits long pockets by hand from about 2.2 long to 1 wide (round E1), which his ratings
 # alone barely show: few designs he rated have them.
 corridorWeight, corridorLimit = 2.0, 2.2
@@ -124,6 +124,9 @@ class Sketch:
         self.bosses = [feature.buffer(params.ringFor(feature), quad_segs=6) for feature in plate.features]
         self.bossUnion = unary_union(self.bosses) if self.bosses else shapely.Point(1e9, 1e9).buffer(0.01)
         self.open = self.inner.difference(self.bossUnion)
+        # Where a solid patch shows: away from the wall and every hole.
+        around = [hole.buffer(1.3 * params.wallIn, quad_segs=4) for hole in plate.features]
+        self.middle = plate.outline.buffer(-params.wallIn, quad_segs=4).difference(unary_union(around) if around else Point(1e9, 1e9))
         self.walls = {}
         self.cluster, self.onWall = self.clusters()
         self.maps = self.symmetries()
@@ -310,14 +313,14 @@ class Sketch:
             shape = self.shapes.get(key)
             if shape is None:
                 worth = a >= self.crumb and not polygon.buffer(-0.5 * self.minWidth, quad_segs=2).is_empty
-                shape = self.shapes[key] = pocketShape(polygon) if worth else ()
+                shape = self.shapes[key] = (*pocketShape(polygon), polygon.buffer(1.05 * self.rib, quad_segs=2)) if worth else ()
             shapes.append(shape)
         good = np.array([bool(shape) for shape in shapes])
         material = self.plate.materialArea
         if not good.any():
             return (99.0, {}) if detail else 99.0
         lost = area[~good].sum() / material
-        area, c = area[good], c[good]
+        area, c, kept = area[good], c[good], parts[good]
         shapes = [shape for shape in shapes if shape]
         elongation, solidity, sharp, grid, thin = np.array([shape[0] for shape in shapes]).T
         directions, lengths = np.concatenate([shape[1] for shape in shapes]), np.concatenate([shape[2] for shape in shapes])
@@ -326,20 +329,24 @@ class Sketch:
         t = {"heavy": 1 - area.sum() / material, "big": (share * np.maximum(0, ratio - 0.35)).sum(),
              "small": np.maximum(0, -ratio - 0.5).mean(), "spread": ratio.std(), "long": np.maximum(0, elongation - 1.8).mean(),
              "concave": 5 * np.maximum(0, 0.93 - solidity).mean(), "grid": (share * grid).sum(), "thin": thin.mean(),
-             "blob": lost, "directions": spreadOfDirections(directions, lengths) if len(lengths) else 1.0}
+             "blob": self.patches(kept, [shape[3] for shape in shapes]) / material, "lost": lost, "directions": spreadOfDirections(directions, lengths) if len(lengths) else 1.0}
         t["uneven"] = 0.0
         if len(area) > 3:  # each pocket against its three nearest neighbours
             near = np.argsort(np.hypot(*(c[:, None] - c[None]).transpose(2, 0, 1)), 1)[:, 1:4]
             t["uneven"] = np.abs(ratio[:, None] - ratio[near]).mean()
         free, atHole, atWall, extra = self.networkTerms(nodes, edges, s)
         extra += corridorWeight * (share * np.maximum(0, elongation - corridorLimit)).sum()
-        kept = parts[good]
         pairs = shapely.STRtree(kept).query(kept, predicate="dwithin", distance=0.97 * self.rib)
         extra += closeWeight * (pairs[0] < pairs[1]).sum()
         t["free"] = free / len(area)
         t["offHole"] = 1 - atHole / max(atHole + atWall + free, 1)
         total = sum(weights[name] * value for name, value in t.items()) + sharpWeight * sharp.mean() + extra
         return (total, dict(t, extra=extra, sharp=sharp.mean())) if detail else total
+
+    def patches(self, kept, grown):
+        """Solid area more than a rib from every pocket, and away from holes and the wall."""
+        rest = shapely.get_parts(shapely.difference(self.middle, shapely.union_all(grown)))
+        return shapely.area(rest[~shapely.is_empty(shapely.buffer(rest, -0.06, quad_segs=1))]).sum()
 
     def networkTerms(self, nodes, edges, s):
         """(junctions in open plate, ribs ending at holes, wall points used, for ribs
