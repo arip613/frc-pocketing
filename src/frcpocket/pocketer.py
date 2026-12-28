@@ -85,11 +85,11 @@ class Pocketer:
         and 3/16 in ribs), it tries again with smaller pockets, then with a 1/8 in rib, and
         returns the first attempt that has a sound ML design; each result notes the settings
         used in result["relaxed"]."""
-        sketches = self.sketched(plate, params, max(1, round(count * sketchShare)), seed) if self.sketcher else []
-        sketches = [result for result in sketches if result["sound"]]
+        sketches = self.sketched(plate, params, seed) if self.sketcher else []
         if sketches:
-            others = self._candidates(plate, params, max(1, count - len(sketches)), proposals, seed, polish)
-            return self.withSketches(sketches, others, count)
+            share = max(1, round(count * sketchShare))
+            others = self._candidates(plate, params, max(1, count - len(sketches[:share])), proposals, seed, polish)
+            return self.withSketches(sketches[:share], others, count, spare=sketches[share:])
         results = self._candidates(plate, params, count, proposals, seed, polish)
         if not relax or any(r["sound"] and r["source"] == "ML generator" for r in results):
             return results
@@ -105,25 +105,26 @@ class Pocketer:
                 return retry
         return results
 
-    def sketched(self, plate, params, count, seed):
-        """The sketch engine's distinct designs with their structural check, best first."""
+    def sketched(self, plate, params, seed):
+        """The sketch engine's distinct sound designs, best first."""
         layouts = self.sketcher.propose(plate, params, seed=seed)
         cost = {id(layout): float(layout.name.split()[-1]) for layout in layouts}
         ranked = self.judge.rank(plate, params, layouts, feaCount=len(layouts)) if layouts else []
         for result in ranked:
             result["source"], result["cost"], result["sound"] = "sketch engine", cost[id(result["layout"])], self.sound(result)
         unique = []
-        for result in sorted(ranked, key=lambda r: (not r["sound"], r["cost"])):
+        for result in sorted((r for r in ranked if r["sound"]), key=lambda r: r["cost"]):
             pockets = unary_union(result["layout"].pockets)
             if not any(pockets.intersection(other).area / max(pockets.union(other).area, 1e-9) > duplicateIoU
                        for other in (unary_union(item["layout"].pockets) for item in unique)):
                 unique.append(result)
-        return unique[:count]
+        return unique
 
     @staticmethod
-    def withSketches(sketches, others, count):
-        """Sound sketches first, then the other designs in their own order, weak ones last."""
-        return sorted(sketches + others, key=lambda r: not r["sound"])[:max(1, count)]
+    def withSketches(sketches, others, count, spare=()):
+        """Sound sketches first, then the other designs in their own order, then `spare` sketches
+        where the others fall short, weak designs last."""
+        return sorted([*sketches, *others, *spare], key=lambda r: not r["sound"])[:max(1, count)]
 
     def _candidates(self, plate, params, count, proposals, seed, polish):
         polish = polishPass.enabled if polish is None else polish

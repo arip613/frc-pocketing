@@ -155,9 +155,10 @@ async function generate() {
   button.disabled = true;
   button.textContent = "Working…";
   const started = Date.now();
+  const wanted = Math.max(2, Math.min(8, +$("count").value || 6));
   const tick = () => {
     const s = Math.round((Date.now() - started) / 1000);
-    status(`This usually takes 1–3 minutes (big plates take longer). ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+    status(`This usually takes 1–5 minutes (big plates take longer). ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
   };
   tick();
   const clock = setInterval(tick, 1000);
@@ -166,7 +167,7 @@ async function generate() {
       plateId: state.plate.plateId, units: state.units,
       wall: v.wall, rib: v.rib, boss: v.boss, corner: v.corner,
       depth: state.depth === "blind" ? v.depth : null,
-      density: state.density, count: Math.max(2, Math.min(8, +$("count").value || 6)),
+      density: state.density, count: wanted,
     });
   } catch (error) {
     status(error.message, true);
@@ -177,7 +178,8 @@ async function generate() {
     button.textContent = "Generate";
   }
   status(`Done in ${Math.round(state.job.seconds)} s.` +
-    (state.job.relaxed ? ` Nothing passed the strength check with your settings, so these use ${state.job.relaxed}.` : ""));
+    (state.job.relaxed ? ` Nothing passed the strength check with your settings, so these use ${state.job.relaxed}.` : "") +
+    (state.job.candidates.length < wanted ? ` Only ${state.job.candidates.length} different designs came out for this plate.` : ""));
   buildCards();
   choose(0);
 }
@@ -231,7 +233,7 @@ function showSummary() {
   $("summary").innerHTML =
     `<b>Design ${letter(state.pick)}</b> — ${cand.savedLb.toFixed(2)} lb lighter (${pct(cand.removed)} removed, ` +
     `${p.weightLb.toFixed(2)} → ${(p.weightLb - cand.savedLb).toFixed(2)} lb), ` +
-    `keeps ${pct(cand.stiffnessKept)} of the stiffness, thinnest wall ${walls.length ? fmtLen(Math.min(...walls)) : "–"}.` +
+    `keeps ${pct(cand.stiffnessKept)} of the stiffness${state.depth === "blind" ? " (figured as if the pockets went right through)" : ""}, thinnest wall ${walls.length ? fmtLen(Math.min(...walls)) : "–"}.` +
     (cand.sound ? "" : ` <span class="weak">Below the stiffness floor.</span>`);
 }
 

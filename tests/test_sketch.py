@@ -83,3 +83,15 @@ def test_an_odd_hole_has_no_mirror_image():
         assert images[odd] is None
         assert odd not in images
         assert None not in images[:odd]
+
+
+def test_spare_sketches_fill_a_short_list_and_weak_designs_go_last():
+    from frcpocket.pocketer import Pocketer
+
+    def design(name, sound=True):
+        return {"name": name, "sound": sound}
+
+    shown = Pocketer.withSketches([design("s1"), design("s2")], [design("m1"), design("weak", False)], 5,
+                                  spare=[design("s3"), design("s4")])
+    assert [d["name"] for d in shown] == ["s1", "s2", "m1", "s3", "s4"]
+    assert [d["name"] for d in Pocketer.withSketches([design("s1")], [design("weak", False)], 6)] == ["s1", "weak"]
