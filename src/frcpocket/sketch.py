@@ -36,7 +36,9 @@ weights = {"heavy": 11.5, "big": 9.0, "small": 0.4, "spread": 0.2, "long": 0.6, 
 sizeFactor = 1.1
 # Not from his data (no design he saw breaks these): what makes a layout cuttable and sound.
 sharpWeight, angleWeight, looseHoleWeight, singleRibWeight, deadEndWeight, bendWeight = 1.0, 0.6, 3.0, 0.4, 1.0, 0.25
+crumbShare = 0.1  # pockets below this share of the target size are left solid (they read as stray dots)
 closeWeight = 5.0  # per pair of pockets less than a rib apart (the pocket builder would cut one away)
+neckIn, neckWeight = 0.25, 2.0  # a pocket shouldn't pinch narrower than this between two wide parts
 # He splits long pockets by hand from about 2.2 long to 1 wide (round E1), which his ratings
 # alone barely show: few designs he rated have them.
 corridorWeight, corridorLimit = 2.0, 2.2
@@ -130,7 +132,11 @@ class Sketch:
         self.walls = {}
         self.cluster, self.onWall = self.clusters()
         self.maps = self.symmetries()
+        # Which hole each hole lands on in every mirror image.
+        centres = np.array([featureCenter(hole).coords[0] for hole in plate.features]).reshape(-1, 2)
+        self.images = [[int(np.argmin(np.hypot(*(centres - (m[:, :2] @ c + m[:, 2])).T))) for c in centres] for m in self.maps]
         self.crumb = max(params.minPocketArea, 0.2 * designFeatures.referencePocketArea(math.sqrt(plate.materialArea)) * params.pocketSizeFactor)
+        self.crumb = max(self.crumb, crumbShare * targetArea(plate, params))
         self.minWidth = params.minPocketWidth
         self.shapes = {}
         self.nodes = []  # [x, y, kind ("h", "w", "f"), hole index]
@@ -196,9 +202,12 @@ class Sketch:
         group that straddles it (so the rib and its image are one rib, not a wedge)."""
         c = featureCenter(self.plate.features[k])
         p = np.array([c.x, c.y])
-        for m in self.maps:
+        for m, images in zip(self.maps, self.images):
             image = m[:, :2] @ p + m[:, 2]
             middle = 0.5 * (p + image)
+            twin = featureCenter(self.plate.features[images[k]])
+            if images[k] != k and math.dist(image, (twin.x, twin.y)) < 0.5 * self.rib:
+                continue  # a real pair of holes: each keeps its own ribs
             if np.linalg.det(m[:, :2]) < 0 and 0.02 < math.dist(p, image) < 0.6 * self.side:
                 if self.bosses[k].distance(Point(middle)) < 1.5 * self.rib and self.bossUnion.contains(Point(middle)):
                     p = middle
@@ -325,7 +334,7 @@ class Sketch:
             shape = self.shapes.get(key)
             if shape is None:
                 worth = a >= self.crumb and not polygon.buffer(-0.5 * self.minWidth, quad_segs=2).is_empty
-                shape = self.shapes[key] = (*pocketShape(polygon), polygon.buffer(1.05 * self.rib, quad_segs=2)) if worth else ()
+                shape = self.shapes[key] = (*pocketShape(polygon), polygon.buffer(1.05 * self.rib, quad_segs=2), self.necks(polygon)) if worth else ()
             shapes.append(shape)
         good = np.array([bool(shape) for shape in shapes])
         material = self.plate.materialArea
@@ -349,11 +358,22 @@ class Sketch:
         free, atHole, atWall, extra = self.networkTerms(nodes, edges, s)
         extra += corridorWeight * (share * np.maximum(0, elongation - corridorLimit)).sum()
         pairs = shapely.STRtree(kept).query(kept, predicate="dwithin", distance=0.97 * self.rib)
-        extra += closeWeight * (pairs[0] < pairs[1]).sum()
+        extra += closeWeight * (pairs[0] < pairs[1]).sum() + sum(shape[4] for shape in shapes)
         t["free"] = free / len(area)
         t["offHole"] = 1 - atHole / max(atHole + atWall + free, 1)
         total = sum(weights[name] * value for name, value in t.items()) + sharpWeight * sharp.mean() + extra
         return (total, dict(t, extra=extra, sharp=sharp.mean())) if detail else total
+
+    def necks(self, polygon):
+        """Penalty for a pocket that pinches: pieces the cutter can't join ending up less than a
+        rib apart, or a neck under neckIn wide with a bulb behind it."""
+        def pieces(radius):
+            parts = shapely.get_parts(polygon.buffer(-radius, quad_segs=4).buffer(radius, quad_segs=4))
+            return [piece for piece in parts if piece.area > 0.01]
+
+        cut = pieces(1.3 * self.params.cornerRadiusIn)
+        apart = any(a.distance(b) < 0.97 * self.rib for k, a in enumerate(cut) for b in cut[k + 1:])
+        return closeWeight * apart + neckWeight * (len(pieces(neckIn / 2)) > 1)
 
     def patches(self, kept, grown):
         """Solid area more than a rib from every pocket, and away from holes and the wall."""
@@ -426,12 +446,31 @@ class Sketch:
                 return "wall"
             return ("h", self.cluster[hole]) if kind == "h" else ("f", i)
 
+        def image(i, m):
+            """The group a rib's end lands on in mirror image m (None: the rib as drawn)."""
+            g = group(i)
+            if m is None or g == "wall":
+                return g
+            if g[0] == "h":
+                hole = self.images[m][nodes[i][3]]
+                return "wall" if self.cluster[hole] in self.onWall else ("h", self.cluster[hole])
+            q = self.maps[m][:, :2] @ nodes[i][:2] + self.maps[m][:, 2]
+            return g if math.dist(q, nodes[i][:2]) < 0.3 * self.rib else (*g, m)
+
         ribs = {}
-        for i, j in edges:
-            a, b = group(i), group(j)
-            for g in {a, b}:
-                ribs[g] = ribs.get(g, 0) + 1
-            parent[find(a)] = find(b)
+        drawn = {tuple(sorted((nodes[i][3], nodes[j][3]))) for i, j in edges if nodes[i][2] == nodes[j][2] == "h"}
+        for m in [None, *range(len(self.maps))]:
+            for i, j in edges:
+                a, b = image(i, m), image(j, m)
+                if a == b:
+                    continue
+                if m is not None and nodes[i][2] == nodes[j][2] == "h":  # an image already drawn itself
+                    twin = tuple(sorted((self.images[m][nodes[i][3]], self.images[m][nodes[j][3]])))
+                    if twin in drawn:
+                        continue
+                for g in {a, b}:
+                    ribs[g] = ribs.get(g, 0) + 1
+                parent[find(a)] = find(b)
         for c in set(self.cluster) - self.onWall:
             g = ("h", c)
             if ribs.get(g, 0) == 0 or find(g) != find("wall"):
@@ -619,6 +658,7 @@ def sketchJob(plate, params, size, seed, count):
     sketch = Sketch(plate, params, size=size, seed=seed)
     sketch.run(count)
     layout = fillJunkPockets(plate, params, sketch.layout())
+    layout.pockets = [pocket for pocket in layout.pockets if pocket.area >= 0.95 * sketch.crumb]
     if not layout.pockets or not validator.validateLayout(plate, params, layout.pockets).passed:
         return 99.0, None
     if not polish.Polisher(plate, params, layout).exportMatches(polish.Design(layout.graph, layout.ribs, layout.ribWidths), layout):
