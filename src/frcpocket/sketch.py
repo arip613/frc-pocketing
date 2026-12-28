@@ -118,7 +118,7 @@ class Sketch:
         self.rings = wallCenterline(plate, params)
         self.centre = plate.outline.buffer(-0.45 * params.wallIn, quad_segs=6)
         shapely.prepare(self.centre)
-        self.deep = plate.outline.buffer(-params.wallIn - 0.75 * self.rib, quad_segs=6)
+        self.deep = plate.outline.buffer(-params.wallIn - 1.3 * self.rib, quad_segs=6)
         shapely.prepare(self.deep)
         self.holes = np.array(plate.features, dtype=object)
         self.bosses = [feature.buffer(params.ringFor(feature), quad_segs=6) for feature in plate.features]
@@ -242,7 +242,7 @@ class Sketch:
             for k in np.nonzero(distance < self.params.boss + 0.35 * self.rib)[0]:
                 if self.cluster[k] not in ends:
                     return False
-        return self.deep.intersection(line).length > 0.45 * (length - (0.6 * self.rib if ends else 0))
+        return self.deep.intersection(line).length > 0.5 * (length - (0.6 * self.rib if ends else 0))
 
     # ---------- start -----------------------------------------------------------------
 
@@ -346,7 +346,7 @@ class Sketch:
     def patches(self, kept, grown):
         """Solid area more than a rib from every pocket, and away from holes and the wall."""
         rest = shapely.get_parts(shapely.difference(self.middle, shapely.union_all(grown)))
-        return shapely.area(rest[~shapely.is_empty(shapely.buffer(rest, -0.06, quad_segs=1))]).sum()
+        return shapely.area(rest[~shapely.is_empty(shapely.buffer(rest, -0.03, quad_segs=1))]).sum()
 
     def networkTerms(self, nodes, edges, s):
         """(junctions in open plate, ribs ending at holes, wall points used, for ribs
