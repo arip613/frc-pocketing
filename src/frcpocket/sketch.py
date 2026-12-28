@@ -16,6 +16,8 @@ layout.makeLayout from the final ribs, like every other design.
 """
 
 import math
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import shapely
@@ -29,17 +31,21 @@ from frcpocket.plate import featureCenter, isOpening
 
 # Penalty weights, fitted to the expert's preferences with every weight held at or above zero.
 # big/small are measured against sizeFactor x the gold pocket size for the plate.
-weights = {"heavy": 11.5, "big": 9.0, "small": 0.4, "spread": 0.2, "long": 0.3, "concave": 3.2, "grid": 5.2,
-           "blob": 20.0, "free": 0.7, "directions": 4.3, "offHole": 3.8, "uneven": 0.9, "thin": 2.8}
+weights = {"heavy": 11.5, "big": 9.0, "small": 0.4, "spread": 0.2, "long": 0.6, "concave": 3.2, "grid": 5.2,
+           "blob": 35.0, "free": 0.7, "directions": 4.3, "offHole": 3.8, "uneven": 0.9, "thin": 2.8}
 sizeFactor = 1.1
 # Not from his data (no design he saw breaks these): what makes a layout cuttable and sound.
 sharpWeight, angleWeight, looseHoleWeight, singleRibWeight, deadEndWeight, bendWeight = 1.0, 0.6, 3.0, 0.4, 1.0, 0.25
+closeWeight = 1.5  # per pair of pockets less than a rib apart (the pocket builder would cut one away)
+# He splits long pockets by hand from about 2.2 long to 1 wide (round E1), which his ratings
+# alone barely show: few designs he rated have them.
+corridorWeight, corridorLimit = 2.0, 2.2
 minNodeDegrees, minHoleDegrees, minCrossDegrees, minWallDegrees = 38.0, 25.0, 50.0, 32.0
 goldArea = (-0.27188515, 0.70203026, 4.1159163)  # gold pocket size against plate size, as the looks scorer fitted it
 symmetryThreshold = 0.95  # material IoU with its image above this counts as symmetric
 steps = 6000  # edits tried per design (about 2 ms each)
 hot, cold = 0.16, 0.006  # annealing temperatures, in cost units
-variants = ((1.0, 0), (1.25, 1), (0.8, 2), (1.0, 3))  # (pocket size factor, seed) of each design
+variants = ((1.0, 0), (0.85, 1), (1.15, 2), (0.7, 3), (1.0, 4), (0.85, 5))  # (pocket size factor, seed) of each design
 
 
 def targetArea(plate, params, size=1.0):
@@ -77,16 +83,10 @@ def spreadOfDirections(directions, lengths):
     return total
 
 
-def thinness(polygon, iterations=6):
+def thinness(polygon):
     """0 for a disk, toward 1 as the pocket's largest inside circle fills less of it."""
-    low, high = 0.0, math.sqrt(polygon.area / math.pi)
-    for _ in range(iterations):
-        middle = 0.5 * (low + high)
-        if polygon.buffer(-middle, quad_segs=2).is_empty:
-            high = middle
-        else:
-            low = middle
-    return 1 - math.pi * low**2 / polygon.area
+    radius = shapely.length(shapely.maximum_inscribed_circle(polygon, tolerance=0.04 * math.sqrt(polygon.area)))
+    return 1 - math.pi * radius**2 / polygon.area
 
 
 def pocketShape(polygon):
@@ -123,6 +123,8 @@ class Sketch:
         self.holes = np.array(plate.features, dtype=object)
         self.bosses = [feature.buffer(params.ringFor(feature), quad_segs=6) for feature in plate.features]
         self.bossUnion = unary_union(self.bosses) if self.bosses else shapely.Point(1e9, 1e9).buffer(0.01)
+        self.open = self.inner.difference(self.bossUnion)
+        self.walls = {}
         self.cluster, self.onWall = self.clusters()
         self.maps = self.symmetries()
         self.crumb = max(params.minPocketArea, 0.2 * designFeatures.referencePocketArea(math.sqrt(plate.materialArea)) * params.pocketSizeFactor)
@@ -186,12 +188,31 @@ class Sketch:
 
         return all(rank(point) <= rank(m[:, :2] @ point + m[:, 2]) for m in self.maps)
 
+    def anchorOf(self, k):
+        """Where ribs aim at hole k: its centre, or on the mirror line for a small hole of a
+        group that straddles it (so the rib and its image are one rib, not a wedge)."""
+        c = featureCenter(self.plate.features[k])
+        p = np.array([c.x, c.y])
+        for m in self.maps:
+            image = m[:, :2] @ p + m[:, 2]
+            middle = 0.5 * (p + image)
+            if np.linalg.det(m[:, :2]) < 0 and 0.02 < math.dist(p, image) < 0.6 * self.side:
+                if self.bosses[k].distance(Point(middle)) < 1.5 * self.rib and self.bossUnion.contains(Point(middle)):
+                    p = middle
+        return float(p[0]), float(p[1])
+
     def onRing(self, point):
         ring = min(self.rings, key=lambda candidate: candidate.distance(Point(point)))
         p = ring.interpolate(ring.project(Point(point)))
         return p.x, p.y
 
     def wallDirection(self, x, y):
+        key = (round(x, 3), round(y, 3))
+        if key not in self.walls:
+            self.walls[key] = self._wallDirection(x, y)
+        return self.walls[key]
+
+    def _wallDirection(self, x, y):
         ring = min(self.rings, key=lambda candidate: candidate.distance(Point(x, y)))
         s = ring.project(Point(x, y))
         a, b = ring.interpolate((s + 0.05) % ring.length), ring.interpolate((s - 0.05) % ring.length)
@@ -225,8 +246,7 @@ class Sketch:
     def start(self):
         nodes = []
         for k, feature in enumerate(self.plate.features):
-            c = featureCenter(feature)
-            nodes.append([c.x, c.y, "h", k])
+            nodes.append([*self.anchorOf(k), "h", k])
         taken = [n[:2] for n in nodes]
         for ring in self.rings:
             count = max(3, int(round(ring.length / self.side)))
@@ -273,10 +293,9 @@ class Sketch:
 
     def regions(self, segments):
         if not len(segments):
-            return shapely.get_parts(self.inner.difference(self.bossUnion))
+            return shapely.get_parts(self.open)
         bands = shapely.buffer(shapely.linestrings(segments), self.rib / 2, cap_style="flat")
-        solid = shapely.union_all(np.append(bands, self.bossUnion))
-        return shapely.get_parts(shapely.difference(self.inner, solid))
+        return shapely.get_parts(shapely.difference(self.open, shapely.union_all(bands)))
 
     def cost(self, nodes=None, edges=None, detail=False):
         nodes, edges = nodes or self.nodes, self.edges if edges is None else edges
@@ -313,6 +332,10 @@ class Sketch:
             near = np.argsort(np.hypot(*(c[:, None] - c[None]).transpose(2, 0, 1)), 1)[:, 1:4]
             t["uneven"] = np.abs(ratio[:, None] - ratio[near]).mean()
         free, atHole, atWall, extra = self.networkTerms(nodes, edges, s)
+        extra += corridorWeight * (share * np.maximum(0, elongation - corridorLimit)).sum()
+        kept = parts[good]
+        pairs = shapely.STRtree(kept).query(kept, predicate="dwithin", distance=0.97 * self.rib)
+        extra += closeWeight * (pairs[0] < pairs[1]).sum()
         t["free"] = free / len(area)
         t["offHole"] = 1 - atHole / max(atHole + atWall + free, 1)
         total = sum(weights[name] * value for name, value in t.items()) + sharpWeight * sharp.mean() + extra
@@ -534,6 +557,9 @@ class Sketch:
                 ends = []
                 for n in (self.nodes[i], self.nodes[j]):
                     x, y = n[:2] if m is None else m[:, :2] @ n[:2] + m[:, 2]
+                    if n[2] == "h" and math.dist(nodes[n[3]].point, n[:2]) > 0.02:
+                        ends.append(at(x, y, "feature", n[3]))
+                        continue
                     if n[2] == "h" and m is not None:  # an image of a hole is the hole there
                         near = shapely.distance(np.array(self.bosses, dtype=object), Point(x, y))
                         hole = int(np.argmin([math.dist(node.point, (x, y)) for node in nodes[:len(self.bosses)]]))
@@ -566,22 +592,40 @@ class Sketch:
         return makeLayout(self.plate, self.params, graph, graph.edges, name="sketch")
 
 
+def sketchJob(plate, params, size, seed, count):
+    """One design (in a worker process): (its cost at the plain pocket size, layout or None)."""
+    from frcpocket import polish, validator
+    from frcpocket.generator import fillJunkPockets
+
+    sketch = Sketch(plate, params, size=size, seed=seed)
+    sketch.run(count)
+    layout = fillJunkPockets(plate, params, sketch.layout())
+    if not layout.pockets or not validator.validateLayout(plate, params, layout.pockets).passed:
+        return 99.0, None
+    if not polish.Polisher(plate, params, layout).exportMatches(polish.Design(layout.graph, layout.ribs, layout.ribWidths), layout):
+        return 99.0, None  # the STEP export would cut different pockets
+    sketch.target = targetArea(plate, params)
+    return float(sketch.cost()), layout
+
+
 class SketchEngine:
-    """Proposes sketched layouts; drop-in for RibGenerator in Pocketer.generators."""
+    """Proposes sketched layouts, best first; drop-in for RibGenerator in Pocketer.generators.
+    The designs of one plate are drawn side by side in `workers` processes."""
 
-    def __init__(self, count=steps):
-        self.count = count
+    def __init__(self, count=steps, workers=1):
+        self.count, self.workers, self.pool = count, workers, None
 
-    def propose(self, plate, params, count=4, seed=0, **_):
-        from frcpocket.generator import fillJunkPockets
-
-        layouts = []
+    def propose(self, plate, params, count=6, seed=0, **_):
         if not wallCenterline(plate, params):
-            return layouts
-        for size, extra in variants[:max(1, count)]:
-            sketch = Sketch(plate, params, size=size, seed=1000 * seed + extra)
-            sketch.run(self.count)
-            layout = fillJunkPockets(plate, params, sketch.layout())
-            if layout.pockets:
-                layouts.append(layout)
-        return layouts
+            return []
+        jobs = [(plate, params, size, 1000 * seed + extra, self.count) for size, extra in variants[:max(1, count)]]
+        if self.workers > 1:
+            if self.pool is None:
+                self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
+            done = list(self.pool.map(sketchJob, *zip(*jobs)))
+        else:
+            done = [sketchJob(*job) for job in jobs]
+        done = sorted((item for item in done if item[1] is not None), key=lambda item: item[0])
+        for cost, layout in done:
+            layout.name = f"sketch {cost:.2f}"
+        return [layout for _, layout in done]
