@@ -471,6 +471,30 @@ then the other new live designs (round L3f, the split trigger's) and the remaini
 hole-anchored ones. A middle setting worth trying after that: no lattice, but splits allowed
 to end on a rib, so long pockets can still be split.
 
+## 17. A newer Claude as judge, tested blind (2026-12-28)
+
+The user asked whether a newer Claude model has better taste and could train the chooser.
+Tested first: it graded 221 live designs 1-9 by eye on 78 plates (every plate where the
+expert's ratings of two designs differ by 2 or more, minus the plates whose ratings it had
+already seen), in shuffled order, with his ratings hidden and all grades fixed before scoring.
+Grades: `data/curation/claudeBlindGrades.json` (no training code reads them).
+
+| On his 155 within-plate comparisons | Agrees with him | His mean rating of its pick |
+|---|---|---|
+| Claude by eye | 60.6% (52-69%) | 5.18 |
+| Chooser v6 settings, held out by plate | 57.4% (48-67%) | 5.18 |
+| Lightest design | 60.0% (51-68%) | 4.99 |
+| Random / best possible | 50% | 4.81 / 6.67 |
+
+- **A tie:** Claude minus chooser is +3 points (95% -9 to +15) and +0.00 on the rating of its
+  pick. Across all 221 designs its grades correlate 0.30 with his; his own repeat ratings
+  correlate 0.38, so there is little left for any judge to gain.
+- **As training data:** added to his preferences at 25, 50 and 100% of their weight, held-out
+  agreement with all his preferences goes 67.3% -> 68.2, 66.4 and 65.9%. No gain beyond noise,
+  and at full weight it loses his hand edits (78% -> 52%). Not used; live is unchanged.
+- Unlike the earlier Claude grades (section 10) these don't clash with him: trained on them
+  alone, the chooser still agrees with 65% of his preferences.
+
 ## Sources
 
 See `data/sources.jsonl` for the per-item log (URL, timestamp, license, sha256,
