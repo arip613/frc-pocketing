@@ -521,6 +521,23 @@ Section 17 showed that a better judge gains little, so the work went into better
   annealing, about 3 ms an edit). Mirror images are drawn together. Terms not from his
   ratings: long corridors (from his hand edits), sharp rib angles, loose holes, pockets
   closer than a rib. Six designs per plate; the cheapest sound one leads.
+- **Blind against the live tool (round S3, 186 plates).** Design A of each, sides shuffled,
+  nothing labelled, judged by four Claude agents so that every plate was judged twice. The
+  sketch won 249 of 372 votes. Where both judges of a plate agreed it won 111 to 48. Outside
+  the 24 plates used for tuning its share was 64%. Designs called flawed: live 39, sketch 9.
+  **These judges side with the expert only about 60% of the time**, so this says the engine is
+  worth his time, not that he prefers it.
+- **Reviewed by a second agent**, which found eight problems, all fixed. The ones that changed
+  designs: a rib's mirror image could run through an odd hole or past the wall (7 of 170
+  symmetric S3 designs), and an odd hole was credited with ribs that land on a different hole.
+  The ones that changed reliability: thin straps and one awkward outline raised an error that
+  took the ML designs down with it, a crashed worker disabled sketching until a restart, and
+  plates with 100+ holes took minutes (now at most 60 s per design). Round S4 is the fixed
+  engine; the S3 votes above are for the version before these fixes.
+- **Opt-in until he has rated it:** `python -I -m frcpocket.web --sketch`. Without the flag
+  nothing changes. `plate-rater-part9.html` shows, one at a time in shuffled order and
+  unlabelled, the live design, the hand-drawn one and the sketch of the same 24 plates, then
+  live and sketch on 50 more plates. His average rating decides whether it becomes the default.
 
 ## Sources
 
