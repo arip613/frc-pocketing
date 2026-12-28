@@ -41,6 +41,10 @@ lightestOfTop = 1
 symmetricPlate = 0.9  # plate symmetry (designFeatures.plateSymmetry) from which this applies
 symmetrySlack = 0.03  # shortfall allowed over the most symmetric of the top designs
 symmetryPool = 5  # how far down the scorer's ranking to look for a symmetric design
+# The sketch engine (sketch.py) draws rib networks against a style cost fitted to the expert's
+# preferences. On: its sound designs lead, cheapest first, then the ML designs as before.
+useSketch = False
+sketchShare = 0.5  # share of the designs shown that are sketches (at least one)
 # Rib styles the generator proposes in (min rib-rib angle, max ribs per small hole; 0 = no
 # limit). Average grades on the rating sheets: round 1, 20 deg 3.26 and 40 deg / 4 ribs 3.25
 # (50 deg / 3 ribs 2.87); round 2, 40 deg 3.39, 40 deg / 4 ribs 3.31, 20 deg 3.16. Each wins
@@ -52,7 +56,7 @@ ribStyles = ((30.0, 0), (40.0, 0), (40.0, 4))
 
 class Pocketer:
     def __init__(self, generatorPath=defaultGeneratorPath, scorerPath=defaultScorerPath, workers=2,
-                 lightestOf=lightestOfTop, symmetryRule=True):
+                 lightestOf=lightestOfTop, symmetryRule=True, sketch=None, sketchWorkers=4):
         """generatorPath may also be a list of generators: each proposes for every plate,
         and the scorer and the structural floor pick among all their designs. lightestOf is
         how many of the scorer's top sound designs compete on weight for first place (1 = the
@@ -68,6 +72,11 @@ class Pocketer:
         self.generator = self.generators[0] if self.generators else None
         self.judge = Judge(scorerPath, workers=workers)
         self.lightestOf, self.symmetryRule = max(1, int(lightestOf)), symmetryRule
+        self.sketcher = None
+        if useSketch if sketch is None else sketch:
+            from frcpocket.sketch import SketchEngine
+
+            self.sketcher = SketchEngine(workers=sketchWorkers)
 
     def candidates(self, plate, params, count=6, proposals=16, seed=0, polish=None, relax=True):
         """Ranked, validated designs. polish=None follows polish.enabled (on by default).
@@ -76,6 +85,10 @@ class Pocketer:
         and 3/16 in ribs), it tries again with smaller pockets, then with a 1/8 in rib, and
         returns the first attempt that has a sound ML design; each result notes the settings
         used in result["relaxed"]."""
+        sketches = self.sketched(plate, params, max(1, round(count * sketchShare)), seed) if self.sketcher else []
+        if any(result["sound"] for result in sketches):
+            others = self._candidates(plate, params, max(1, count - len(sketches)), proposals, seed, polish)
+            return self.withSketches(sketches, others, count)
         results = self._candidates(plate, params, count, proposals, seed, polish)
         if not relax or any(r["sound"] and r["source"] == "ML generator" for r in results):
             return results
@@ -90,6 +103,27 @@ class Pocketer:
                     r["params"] = relaxed
                 return retry
         return results
+
+    def sketched(self, plate, params, count, seed):
+        """The sketch engine's distinct designs with their structural check, best first."""
+        layouts = self.sketcher.propose(plate, params, seed=seed)
+        cost = {id(layout): float(layout.name.split()[-1]) for layout in layouts}
+        ranked = self.judge.rank(plate, params, layouts, feaCount=len(layouts)) if layouts else []
+        for result in ranked:
+            result["source"], result["cost"], result["sound"] = "sketch engine", cost[id(result["layout"])], self.sound(result)
+        unique = []
+        for result in sorted(ranked, key=lambda r: (not r["sound"], r["cost"])):
+            pockets = unary_union(result["layout"].pockets)
+            if not any(pockets.intersection(other).area / max(pockets.union(other).area, 1e-9) > duplicateIoU
+                       for other in (unary_union(item["layout"].pockets) for item in unique)):
+                unique.append(result)
+        return unique[:count]
+
+    @staticmethod
+    def withSketches(sketches, others, count):
+        """Sound sketches first, then the other designs in their own order, weak ones last."""
+        results = [r for r in sketches if r["sound"]] + others
+        return sorted(results, key=lambda r: not r["sound"])[:max(1, count)]
 
     def _candidates(self, plate, params, count, proposals, seed, polish):
         polish = polishPass.enabled if polish is None else polish

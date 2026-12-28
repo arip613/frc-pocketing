@@ -116,7 +116,7 @@ def generate(rules: Rules):
         pockets = result["layout"].pockets
         removedIn3 = sum(pocket.area for pocket in pockets) * depthIn
         candidates.append({
-            "source": "ML" if result["source"] == "ML generator" else "truss",
+            "source": "truss" if result["source"] == "truss baseline" else "ML",
             "pockets": [coords(pocket) for pocket in pockets],
             "sound": bool(result.get("sound", True)),
             "looks": result.get("aesthetic"),
