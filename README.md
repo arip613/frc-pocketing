@@ -8,7 +8,8 @@ compares with the baseline.
 
 ## Setup
 
-Requires macOS/Linux with [uv](https://docs.astral.sh/uv/) (or any Python 3.11–3.12).
+Requires macOS, Linux or Windows with [uv](https://docs.astral.sh/uv/) (or any Python 3.11–3.12).
+On Windows, just to use the pocketer, see "On Windows" under Step 4.
 
 ```bash
 uv venv --python 3.12 .venv
@@ -142,6 +143,15 @@ How it works:
   bigger than 3x the gold typical size (3.7% of the plate) or longer than 3x its width,
   using the likely rib that cuts it most evenly into compact pieces. Every split must
   keep the design valid.
+- **Polish pass** (`polish.py`, on by default, `polish.enabled`). A deterministic
+  pass over every ML design shown in the UI, the rating sheets and the evaluation
+  (training proposals are left unpolished). It mirrors the rib set on symmetric plates,
+  links bosses facing each other across a pocket with a straight hole-to-hole rib,
+  opens up solid blobs and re-splits them into pockets of the plate's usual size, and
+  splits pockets bigger than 1.8x that size (one rib, or an X in a big squarish one).
+  Added ribs go into the candidate graph, so the pocket builder and the STEP export
+  are unchanged. Each step must pass the validator, and the UI also checks the FEA
+  soundness floor; a step that fails either is reverted.
 - **Training loop** (`trainGenerator.py`). The generator first imitates the gold plates
   and every rating-sheet design graded 4 or higher. Each round then proposes designs
   in both rib styles and keeps the best as new targets. Utility = 0.70 aesthetic + 0.15 structure
@@ -151,6 +161,41 @@ How it works:
   Evaluation and the UI always run FEA, in crash-isolated worker processes.
 
 ## Step 4: the UI
+
+```bash
+.venv/bin/python -I -m frcpocket.web
+```
+
+### On Windows
+
+No terminal needed:
+
+1. Download the project as a ZIP:
+   https://github.com/arip613/frc-pocketing/archive/refs/heads/main-kguole.zip
+   Right-click it, choose **Extract All**, and open the extracted folder.
+2. Open the `windows` folder and double-click **install.bat** (once; a few minutes). It
+   installs [uv](https://docs.astral.sh/uv/), Python 3.12 and the packages into `.venv`
+   inside the project folder. If Windows shows "Windows protected your PC", click
+   **More info**, then **Run anyway**.
+3. Double-click **start.bat**. The pocketer opens in your browser at
+   http://127.0.0.1:7861 after about a minute. Keep its window open while you use it;
+   close the window to stop it.
+
+From a terminal it is `.venv\Scripts\python.exe -X utf8 -I -m frcpocket.web`.
+
+### Trying the new sketch engine
+
+`.venv/bin/python -I -m frcpocket.web --sketch` (Windows: **start-new.bat**) puts the sketch
+engine's designs first, ahead of the usual ones. It draws ribs between holes and refines them
+against a cost fitted to the expert's ratings (`docs/designNotes.md`, section 18). It is not
+the default until he has rated its designs.
+
+Open http://127.0.0.1:7861 (front end in `src/frcpocket/webui/`). Pick a STEP, set the
+rules (inch values show their fraction), generate, click through designs A–F (arrow
+keys work; scroll to zoom the preview, drag to pan, double-click to fit), rate, and
+download. The line under the preview gives weight saved, stiffness kept and the
+thinnest wall; the download runs every exact-geometry check first. The older Gradio
+UI does the same:
 
 ```bash
 .venv/bin/python -I -m frcpocket.app
