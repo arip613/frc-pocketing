@@ -161,6 +161,45 @@ def earlierIds(part):
     return ids
 
 
+def pageItem(item):
+    """One design as the page stores it (compact, whole thousandths of an inch)."""
+    outline = Polygon(item["outline"])
+    minX, minY, maxX, maxY = outline.bounds
+    tolerance = 0.0015 * max(maxX - minX, maxY - minY)
+    return {"i": item["id"], "w": round(maxX - minX, 2), "h": round(maxY - minY, 2),
+            "t": round(item["thicknessIn"], 3) if item.get("thicknessIn") else None,
+            "o": compact(item["outline"], tolerance),
+            "f": [compact(loop, tolerance * 0.5) for loop in item["holes"]],
+            "p": [compact(loop, tolerance) for loop in item["pockets"]]}
+
+
+def compose(sectionFiles, outName, carry=()):
+    """A page made of the designs listed in each file (sheet ids, one per line), one section per
+    file, most useful first. `carry` names earlier pages whose saved ratings and drawings
+    (in the same browser) carry over."""
+    import re
+    known = {}
+    for path in sorted(sheetRoot.glob("*/candidates.jsonl")):
+        for line in path.open():
+            entry = json.loads(line)
+            known[f"sheet:{path.parent.name}:{entry['sheet']}:{entry['candidate']}"] = entry
+    items, sections, seen = [], [], set()
+    for name in sectionFiles:
+        ids = [i for i in dict.fromkeys(Path(name).read_text().split()) if i not in seen]
+        seen |= set(ids)
+        assert not any(isHoldout(known[i].get("plateId") or known[i]["sheet"]) for i in ids), "held-out plates are never shown"
+        items += [pageItem(dict(known[i], id=i)) for i in ids]
+        sections.append(len(ids))
+    migrate = [re.search(r'"version":"([^"]+)"', (outDir / name).read_text()).group(1) for name in carry]
+    digest = hashlib.sha1("".join(item["i"] for item in items).encode()).hexdigest()[:6]
+    data = json.dumps(withOriginals({"version": f"{Path(outName).stem}-{digest}", "migrate": migrate, "sections": sections,
+                                     "items": items}), separators=(",", ":"))
+    page = templatePath.read_text().replace(", part __PART__", "").replace(' <span class="muted">· part __PART__</span>', "")
+    out = outDir / outName
+    out.write_text(page.replace("/*__DATA__*/null", data))
+    print(f"{len(items)} designs in sections of {sections}, {out} {out.stat().st_size / 1e6:.1f} MB")
+
+
 def build(target, part, rounds=(), real=True, cut=True):
     shown = earlierIds(part)
     items = [item for item in collectItems(target + len(shown), rounds, real, cut) if item["id"] not in shown][:target]
@@ -169,16 +208,7 @@ def build(target, part, rounds=(), real=True, cut=True):
         for item in items:
             # ids only: the geometry stays in each round's candidates.jsonl and in plates.jsonl
             handle.write(json.dumps({key: item[key] for key in ("id", "kind", "plateId")}) + "\n")
-    page = []
-    for item in items:
-        outline = Polygon(item["outline"])
-        minX, minY, maxX, maxY = outline.bounds
-        tolerance = 0.0015 * max(maxX - minX, maxY - minY)
-        page.append({"i": item["id"], "w": round(maxX - minX, 2), "h": round(maxY - minY, 2),
-                     "t": round(item["thicknessIn"], 3) if item.get("thicknessIn") else None,
-                     "o": compact(item["outline"], tolerance),
-                     "f": [compact(loop, tolerance * 0.5) for loop in item["holes"]],
-                     "p": [compact(loop, tolerance) for loop in item["pockets"]]})
+    page = [pageItem(item) for item in items]
     # The page keys saved progress by version, so a changed design set starts fresh.
     digest = hashlib.sha1("".join(item["id"] for item in items).encode()).hexdigest()[:6]
     data = json.dumps(withOriginals({"version": f"{part}-{digest}", "items": page}), separators=(",", ":"))
@@ -345,13 +375,14 @@ def ingest(paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["build", "rewrap", "combine", "ingest", "edits"])
+    parser.add_argument("action", choices=["build", "rewrap", "combine", "compose", "ingest", "edits"])
     parser.add_argument("files", nargs="*")
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--part", type=int, default=1)
     parser.add_argument("--fresh", action="store_true", help="combine: new save slot, nothing carried over")
     parser.add_argument("--out", default=None, help="combine: output file name")
     parser.add_argument("--first", default=None, help="combine: file of design ids (one per line) to show first")
+    parser.add_argument("--carry", default="", help="compose: earlier pages (file names, comma separated) whose progress carries over")
     parser.add_argument("--rounds", default="", help="only generated designs from these sheet rounds, e.g. m1")
     parser.add_argument("--no-real", action="store_true", help="build: leave out real designs")
     parser.add_argument("--no-cut", action="store_true", help="build: show every generated design (no quality cut)")
@@ -363,6 +394,8 @@ def main():
     elif args.action == "combine":
         first = set(Path(args.first).read_text().split()) if args.first else None
         combine([int(k) for k in args.files], fresh=args.fresh, outName=args.out, first=first)
+    elif args.action == "compose":
+        compose(args.files, args.out, tuple(filter(None, args.carry.split(","))))
     elif args.action == "edits":
         buildEdits()
     else:
