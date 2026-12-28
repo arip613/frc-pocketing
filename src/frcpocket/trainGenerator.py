@@ -41,6 +41,7 @@ from frcpocket.plate import PocketParams, loadPlateFromStep, plateFromRecord
 from frcpocket.projection import projectRealDesign
 from frcpocket.scorer import AestheticScorer
 from frcpocket.splits import drawingGoldWeight, goldIds, isHoldout, loadRecords, userTasteIds, userTasteWeight
+from frcpocket.workers import workerPool
 
 torch.set_num_threads(4)
 # Looks come first (the user's priority), structure and mass removal second. The floor
@@ -237,7 +238,7 @@ class Judge:
 
     def feaPool(self):
         if self.pool is None:
-            self.pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=multiprocessing.get_context("spawn"))
+            self.pool = workerPool(self.workers)
         return self.pool
 
     def structural(self, plate, params, pocketSets, meshSize):

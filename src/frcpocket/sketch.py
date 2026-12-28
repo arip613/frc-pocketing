@@ -16,9 +16,7 @@ layout.makeLayout from the final ribs, like every other design.
 """
 
 import math
-import multiprocessing
 import time
-from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
@@ -30,6 +28,7 @@ from shapely.ops import unary_union
 from frcpocket import designFeatures, geom2d
 from frcpocket.layout import CandidateGraph, Node, arcSegments, makeLayout, mirrorGeometry, wallCenterline
 from frcpocket.plate import featureCenter, isOpening
+from frcpocket.workers import workerPool
 
 # Penalty weights, fitted to the expert's preferences with every weight held at or above zero.
 # big/small are measured against sizeFactor x the gold pocket size for the plate.
@@ -735,7 +734,7 @@ class SketchEngine:
         """The jobs over the worker processes; a crashed pool is started again once."""
         for _ in range(2):
             if self.pool is None:
-                self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
+                self.pool = workerPool(self.workers)
             try:
                 return list(self.pool.map(sketchJob, *zip(*jobs)))
             except BrokenProcessPool:
