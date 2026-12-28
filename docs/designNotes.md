@@ -534,6 +534,10 @@ Section 17 showed that a better judge gains little, so the work went into better
   took the ML designs down with it, a crashed worker disabled sketching until a restart, and
   plates with 100+ holes took minutes (now at most 60 s per design). Round S4 is the fixed
   engine; the S3 votes above are for the version before these fixes.
+- **Tested end to end** through the web app on five plate and setting combinations: six sound designs each and
+  all 13 export checks passed. That turned up short design lists (4 or 5 of 6; spare sketches
+  now fill them), worker processes that outlived a killed server (`workers.py`), and about
+  600 MB per worker for libraries it didn't need (now 50 to 365 MB).
 - **Opt-in until he has rated it:** `python -I -m frcpocket.web --sketch`. Without the flag
   nothing changes. `plate-rater-part9.html` shows, one at a time in shuffled order and
   unlabelled, the live design, the hand-drawn one and the sketch of the same 24 plates, then

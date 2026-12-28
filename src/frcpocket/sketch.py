@@ -18,6 +18,7 @@ layout.makeLayout from the final ribs, like every other design.
 import math
 import time
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import replace
 
 import numpy as np
 import shapely
@@ -720,6 +721,7 @@ class SketchEngine:
     def propose(self, plate, params, count=6, seed=0, **_):
         if not wallCenterline(plate, params):
             return []
+        plate = replace(plate, cad=None)  # the CAD solid would load the CAD library in every worker (about 500 MB)
         jobs = [(plate, params, size, 1000 * seed + extra, self.count) for size, extra in variants[:max(1, count)]]
         if self.workers > 1:
             done = self.spread(jobs)
